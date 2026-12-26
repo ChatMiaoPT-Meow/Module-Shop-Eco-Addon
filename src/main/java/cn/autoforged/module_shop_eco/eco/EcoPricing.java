@@ -13,6 +13,7 @@ import java.util.List;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * 阿尔比恩式官方做市商与黑市无套利定价引擎。
@@ -128,6 +129,19 @@ public final class EcoPricing {
     }
 
     /**
+     * 将官店打包售价折算为单件等价官方卖价（向下取整，且对于均价 &lt;= 1 星币的打包商品返回 1L，
+     * 从而在 {@link #clampBidAgainstAsk} 中直接钳位为 0L 禁止买整组拆卖套利）。
+     */
+    public static long normalizeBundleAskToSingleItem(long bundleAskPrice, int bundleCount) {
+        if (bundleAskPrice <= 0L) {
+            return -1L;
+        }
+        int bc = Math.max(1, bundleCount);
+        long perItem = bundleAskPrice / bc;
+        return Math.max(1L, perItem);
+    }
+
+    /**
      * 防套利硬钳位：无论叠加多少加成，单件收购实付价绝不超过官方同款在售价格的 maxBidToAskRatio（且严格低于官方卖价）。
      */
     public static long clampBidAgainstAsk(long rawBid, long officialAskPrice, double maxBidToAskRatio) {
@@ -147,7 +161,7 @@ public final class EcoPricing {
     }
 
     // =========================================================================
-    // 游戏内业务包装（基于公共 API ShopCatalogApi + EcoSavedData）
+    // 游戏内业务包装（基于公共 API 1.9.0 ShopCatalogApi + EcoSavedData）
     // =========================================================================
 
     public static boolean isEcoActive() {
@@ -174,7 +188,7 @@ public final class EcoPricing {
         return data.blackMarket.computeIfAbsent(key, k -> new BlackMarketBucket(0, targetCap));
     }
 
-    /** 计算购物城某商品的实时单件售价（非 PLAYER_POOL / 无限 / 个人限购原样返回基准价）。 */
+    /** 计算购物城某商品的实时单件/单份售价（非 PLAYER_POOL / 无限 / 个人限购 / 永久限购原样返回基准价）。 */
     public static long quoteMallUnitAsk(EcoSavedData data, String entryId, long baseUnitPrice,
                                         int currentStock, int maxStock, boolean unlimited, boolean personalStock) {
         long base = Math.max(0L, baseUnitPrice);
@@ -189,7 +203,7 @@ public final class EcoPricing {
                 EcoConfig.askFloor(), EcoConfig.askCeiling());
     }
 
-    /** 计算购物城批量购买逐件积分总价。 */
+    /** 计算购物城批量购买逐份积分总价。 */
     public static long quoteMallBatchAsk(EcoSavedData data, String entryId, long baseUnitPrice,
                                          int currentStock, int maxStock, int quantity,
                                          boolean unlimited, boolean personalStock) {
@@ -209,67 +223,121 @@ public final class EcoPricing {
                 EcoConfig.askFloor(), EcoConfig.askCeiling());
     }
 
+    /** 计算单个购物城目录条目折算为单件物品后的实时星币卖价（正确使用 maxStock 并在 bundleCount>1 时按每份件数归一化）。 */
+    public static long effectiveSingleItemAsk(EcoSavedData data, CatalogEntryView entry, int virtualItemOffset) {
+        if (entry == null || entry.price() <= 0L) {
+            return -1L;
+        }
+        int bc = Math.max(1, entry.bundleCount());
+        long bundleAsk;
+        boolean playerPool = !entry.unlimited()
+                && !entry.permanentLimit()
+                && entry.maxStock() > 0
+                && data != null
+                && data.supplyModeFor(entry.entryId(), entry.unlimited(), false) == SupplyMode.PLAYER_POOL;
+        if (playerPool) {
+            int curBundles = Math.max(0, entry.stock());
+            int offsetBundles = Math.max(0, virtualItemOffset) / bc;
+            bundleAsk = computeAskUnitPure(
+                    entry.price(),
+                    curBundles + offsetBundles + 1,
+                    entry.maxStock(),
+                    EcoConfig.askFloor(),
+                    EcoConfig.askCeiling()
+            );
+        } else {
+            bundleAsk = entry.price();
+        }
+        return normalizeBundleAskToSingleItem(bundleAsk, bc);
+    }
+
     /**
-     * 通过公共目录 API（{@link ModuleShopApi#catalog()}）查找官方商店（购物城 + 每日商店池）中同物品 ID 的最低星币卖价。
+     * 查找官方商店（购物城 + 每日商店池）中同物品 ID 的最低单件等价星币卖价（显式目录参数版本，供业务与 JUnit 共用）。
      */
-    public static long findCheapestOfficialAskForItem(EcoSavedData data, ItemStack stack, int virtualStockOffset) {
+    public static long findCheapestOfficialAskPure(@Nullable EcoSavedData data,
+                                                   List<CatalogEntryView> mallCatalog,
+                                                   List<CatalogEntryView> dailyCatalog,
+                                                   ItemStack stack,
+                                                   int virtualStockOffset) {
         if (stack == null || stack.isEmpty()) {
             return -1L;
         }
         long cheapest = Long.MAX_VALUE;
-        try {
-            List<CatalogEntryView> mall = ModuleShopApi.catalog().entries(ShopScope.MALL);
-            for (CatalogEntryView entry : mall) {
-                if (entry.stack().isEmpty() || entry.stack().getItem() != stack.getItem() || entry.price() <= 0L) {
+        if (mallCatalog != null) {
+            for (CatalogEntryView entry : mallCatalog) {
+                if (entry == null || entry.stack().isEmpty() || entry.stack().getItem() != stack.getItem()
+                        || entry.price() <= 0L) {
                     continue;
                 }
-                long ask;
-                SupplyMode mode = data != null ? data.supplyModeFor(entry.entryId(), entry.unlimited(), false) : SupplyMode.STATIC;
-                if (mode == SupplyMode.PLAYER_POOL && !entry.unlimited() && entry.stock() > 0) {
-                    BlackMarketBucket b = data.blackMarket.get(bucketKey(stack));
-                    int curStock = b != null ? Math.max(0, b.currentStock) : entry.stock();
-                    ask = computeAskUnitPure(entry.price(), Math.max(0, curStock + virtualStockOffset + 1),
-                            entry.stock(), EcoConfig.askFloor(), EcoConfig.askCeiling());
-                } else {
-                    ask = entry.price();
-                }
-                if (ask > 0L) {
-                    cheapest = Math.min(cheapest, ask);
+                long singleAsk = effectiveSingleItemAsk(data, entry, virtualStockOffset);
+                if (singleAsk > 0L) {
+                    cheapest = Math.min(cheapest, singleAsk);
                 }
             }
-            List<CatalogEntryView> daily = ModuleShopApi.catalog().entries(ShopScope.DAILY_SHOP);
-            for (CatalogEntryView entry : daily) {
-                if (!entry.stack().isEmpty() && entry.stack().getItem() == stack.getItem() && entry.price() > 0L) {
-                    cheapest = Math.min(cheapest, entry.price());
+        }
+        if (dailyCatalog != null) {
+            for (CatalogEntryView entry : dailyCatalog) {
+                if (entry == null || entry.stack().isEmpty() || entry.stack().getItem() != stack.getItem()
+                        || entry.price() <= 0L) {
+                    continue;
+                }
+                long singleAsk = normalizeBundleAskToSingleItem(entry.price(), entry.bundleCount());
+                if (singleAsk > 0L) {
+                    cheapest = Math.min(cheapest, singleAsk);
                 }
             }
-        } catch (Throwable ignored) {
-            // 单元测试或服务端未完全就绪时静默忽略目录查询
         }
         return cheapest == Long.MAX_VALUE ? -1L : cheapest;
     }
 
-    private static CatalogEntryView findExactMallCatalogEntry(ItemStack stack) {
+    /** 通过公共目录 API（{@link ModuleShopApi#catalog()}）查找同物品 ID 的最低单件等价星币卖价。 */
+    public static long findCheapestOfficialAskForItem(EcoSavedData data, ItemStack stack, int virtualStockOffset) {
+        if (stack == null || stack.isEmpty()) {
+            return -1L;
+        }
         try {
-            for (CatalogEntryView entry : ModuleShopApi.catalog().entries(ShopScope.MALL)) {
-                if (!entry.stack().isEmpty() && entry.price() > 0L
-                        && ItemStack.isSameItemSameComponents(entry.stack(), stack)) {
-                    return entry;
+            return findCheapestOfficialAskPure(
+                    data,
+                    ModuleShopApi.catalog().entries(ShopScope.MALL),
+                    ModuleShopApi.catalog().entries(ShopScope.DAILY_SHOP),
+                    stack,
+                    virtualStockOffset
+            );
+        } catch (Throwable ignored) {
+            return -1L;
+        }
+    }
+
+    /** 在购物城目录中查找同组件完全一致的最便宜单件等价卖价（防止同物品既有高价单卖又有低价 64 件打包时选错锚点）。 */
+    public static long findCheapestExactMallAskPure(@Nullable EcoSavedData data,
+                                                    List<CatalogEntryView> mallCatalog,
+                                                    ItemStack stack,
+                                                    int virtualStockOffset) {
+        if (stack == null || stack.isEmpty() || mallCatalog == null) {
+            return -1L;
+        }
+        long cheapest = Long.MAX_VALUE;
+        for (CatalogEntryView entry : mallCatalog) {
+            if (entry != null && !entry.stack().isEmpty() && entry.price() > 0L
+                    && ItemStack.isSameItemSameComponents(entry.stack(), stack)) {
+                long singleAsk = effectiveSingleItemAsk(data, entry, virtualStockOffset);
+                if (singleAsk > 0L) {
+                    cheapest = Math.min(cheapest, singleAsk);
                 }
             }
-        } catch (Throwable ignored) {
         }
-        return null;
+        return cheapest == Long.MAX_VALUE ? -1L : cheapest;
     }
 
     /**
-     * 计算官方单件实时收购价（综合：基础价、黑市库存与满仓停收、总钱箱健康度、品质溢价、职业专注加成、0.82 防套利锁）。
-     *
-     * @return 0 = 满仓停收或废品拒收；>0 = 实付星币单价
+     * 计算官方单件实时收购价（显式目录参数版本，供业务与防套利单测共用）。
      */
-    public static long computeBuyoutUnitAtStock(EcoSavedData data, ItemStack stack, long baseBidPrice,
-                                                double qualityMult, double professionAndFocusMult,
-                                                int ruleDailyMax, int virtualStockOffset) {
+    public static long computeBuyoutUnitWithCatalog(EcoSavedData data,
+                                                    List<CatalogEntryView> mallCatalog,
+                                                    List<CatalogEntryView> dailyCatalog,
+                                                    ItemStack stack, long baseBidPrice,
+                                                    double qualityMult, double professionAndFocusMult,
+                                                    int ruleDailyMax, int virtualStockOffset) {
         if (baseBidPrice <= 0L || qualityMult <= 0.0D || stack == null || stack.isEmpty()) {
             return 0L;
         }
@@ -298,16 +366,11 @@ public final class EcoPricing {
         long rawBid = Math.max(1L, Math.round(baseBidPrice * combined));
 
         double maxRatio = EcoConfig.maxBidToAskRatio();
-        CatalogEntryView exactMall = findExactMallCatalogEntry(stack);
-        if (exactMall != null) {
-            SupplyMode mode = data.supplyModeFor(exactMall.entryId(), exactMall.unlimited(), false);
-            long exactAsk = (mode == SupplyMode.PLAYER_POOL && !exactMall.unlimited() && exactMall.stock() > 0)
-                    ? computeAskUnitPure(exactMall.price(), Math.max(0, bucket.currentStock + virtualStockOffset + 1),
-                    exactMall.stock(), EcoConfig.askFloor(), EcoConfig.askCeiling())
-                    : Math.max(1L, exactMall.price());
+        long exactAsk = findCheapestExactMallAskPure(data, mallCatalog, stack, virtualStockOffset);
+        if (exactAsk > 0L) {
             rawBid = clampBidAgainstAsk(rawBid, exactAsk, maxRatio);
         } else {
-            long baseOfficialAsk = findCheapestOfficialAskForItem(data, stack, virtualStockOffset);
+            long baseOfficialAsk = findCheapestOfficialAskPure(data, mallCatalog, dailyCatalog, stack, virtualStockOffset);
             if (baseOfficialAsk > 0L) {
                 long adjustedOfficialAsk = qualityMult > 1.001D
                         ? Math.max(baseOfficialAsk, Math.round(baseOfficialAsk * qualityMult))
@@ -316,6 +379,23 @@ public final class EcoPricing {
             }
         }
         return rawBid;
+    }
+
+    /**
+     * 计算官方单件实时收购价（综合：基础价、黑市库存与满仓停收、总钱箱健康度、品质溢价、职业专注加成、0.82 防套利锁）。
+     */
+    public static long computeBuyoutUnitAtStock(EcoSavedData data, ItemStack stack, long baseBidPrice,
+                                                double qualityMult, double professionAndFocusMult,
+                                                int ruleDailyMax, int virtualStockOffset) {
+        List<CatalogEntryView> mall = List.of();
+        List<CatalogEntryView> daily = List.of();
+        try {
+            mall = ModuleShopApi.catalog().entries(ShopScope.MALL);
+            daily = ModuleShopApi.catalog().entries(ShopScope.DAILY_SHOP);
+        } catch (Throwable ignored) {
+        }
+        return computeBuyoutUnitWithCatalog(data, mall, daily, stack, baseBidPrice,
+                qualityMult, professionAndFocusMult, ruleDailyMax, virtualStockOffset);
     }
 
     /** 查询某物资在官方黑市仓库桶中的剩余可收容量（非 Eco 模式返回 Integer.MAX_VALUE）。 */
@@ -327,9 +407,11 @@ public final class EcoPricing {
         return bucket.remainingCapacity(EcoConfig.blackMarketWarehouseFullRatio());
     }
 
-    /** 每日收购实时结算二次钳位：防止早间锁价在日内官店降价后反超 82% 防套利上限。 */
-    public static long clampLiveBuybackUnit(EcoSavedData data, ItemStack stack,
-                                            long lockedUnitPrice, int virtualStockOffset) {
+    /** 每日收购实时结算二次钳位（显式目录参数版本）：防止早间锁价在日内官店降价或面对打包商品时反超 82% 防套利上限。 */
+    public static long clampLiveBuybackUnitWithCatalog(EcoSavedData data,
+                                                       List<CatalogEntryView> mallCatalog,
+                                                       List<CatalogEntryView> dailyCatalog,
+                                                       ItemStack stack, long lockedUnitPrice, int virtualStockOffset) {
         if (lockedUnitPrice <= 0L || stack == null || stack.isEmpty()) {
             return 0L;
         }
@@ -341,18 +423,11 @@ public final class EcoPricing {
             return 0L;
         }
         double maxRatio = EcoConfig.maxBidToAskRatio();
-        CatalogEntryView exactMall = findExactMallCatalogEntry(stack);
-        if (exactMall != null) {
-            BlackMarketBucket bucket = data.blackMarket.get(bucketKey(stack));
-            int curStock = bucket != null ? Math.max(0, bucket.currentStock) : Math.max(0, exactMall.stock());
-            SupplyMode mode = data.supplyModeFor(exactMall.entryId(), exactMall.unlimited(), false);
-            long exactAsk = (mode == SupplyMode.PLAYER_POOL && !exactMall.unlimited() && exactMall.stock() > 0)
-                    ? computeAskUnitPure(exactMall.price(), Math.max(0, curStock + virtualStockOffset + 1),
-                    exactMall.stock(), EcoConfig.askFloor(), EcoConfig.askCeiling())
-                    : Math.max(1L, exactMall.price());
+        long exactAsk = findCheapestExactMallAskPure(data, mallCatalog, stack, virtualStockOffset);
+        if (exactAsk > 0L) {
             return clampBidAgainstAsk(lockedUnitPrice, exactAsk, maxRatio);
         }
-        long baseOfficialAsk = findCheapestOfficialAskForItem(data, stack, virtualStockOffset);
+        long baseOfficialAsk = findCheapestOfficialAskPure(data, mallCatalog, dailyCatalog, stack, virtualStockOffset);
         if (baseOfficialAsk > 0L) {
             double qMult = qr.multiplier();
             long adjustedOfficialAsk = qMult > 1.001D
@@ -361,5 +436,18 @@ public final class EcoPricing {
             return clampBidAgainstAsk(lockedUnitPrice, adjustedOfficialAsk, maxRatio);
         }
         return lockedUnitPrice;
+    }
+
+    /** 每日收购实时结算二次钳位。 */
+    public static long clampLiveBuybackUnit(EcoSavedData data, ItemStack stack,
+                                            long lockedUnitPrice, int virtualStockOffset) {
+        List<CatalogEntryView> mall = List.of();
+        List<CatalogEntryView> daily = List.of();
+        try {
+            mall = ModuleShopApi.catalog().entries(ShopScope.MALL);
+            daily = ModuleShopApi.catalog().entries(ShopScope.DAILY_SHOP);
+        } catch (Throwable ignored) {
+        }
+        return clampLiveBuybackUnitWithCatalog(data, mall, daily, stack, lockedUnitPrice, virtualStockOffset);
     }
 }

@@ -32,8 +32,7 @@ class QualityEvaluatorAndMigrationTest {
         QualityEvaluator.QualityResult perfectSeasoned = QualityEvaluator.evaluateWokDishPure(7, true, cfg);
         assertFalse(perfectSeasoned.rejected());
         assertEquals(1.25D * 1.10D, perfectSeasoned.multiplier(), 1e-6D);
-        assertTrue(perfectSeasoned.badge().contains("完美火候"));
-        assertTrue(perfectSeasoned.badge().contains("调味加成"));
+        assertEquals("i18n:badge.module_shop_eco.quality_perfect_seasoned", perfectSeasoned.badge());
 
         QualityEvaluator.QualityResult undercooked = QualityEvaluator.evaluateWokDishPure(2, false, cfg);
         assertFalse(undercooked.rejected());
@@ -191,5 +190,55 @@ class QualityEvaluatorAndMigrationTest {
         assertEquals(LegacyEcoMigrator.Status.MIGRATED, altRes.status());
         assertEquals(1, altRes.playerCareersMigrated());
         assertTrue(d3.careers.get(charlie).getLevel("fishing") > 1);
+    }
+
+    @Test
+    @DisplayName("4. LegacyEcoMigrator 候选文件探测优先级：module_shop_eco_data.dat > module_shop_data.dat > module_shop.dat")
+    void legacyWorldDataDirCandidatePriority(@TempDir Path worldDataDir) throws Exception {
+        // 1) 当 module_shop_eco_data.dat 与 module_shop_data.dat 同时存在时，优先读取 Eco 2.8.1 主档 module_shop_eco_data.dat
+        CompoundTag ecoDat = wrapTreasury(777_000L);
+        CompoundTag mainDat = wrapTreasury(111_000L);
+        Path ecoPath = worldDataDir.resolve("module_shop_eco_data.dat");
+        Path mainPath = worldDataDir.resolve("module_shop_data.dat");
+        NbtIo.writeCompressed(ecoDat, ecoPath);
+        NbtIo.writeCompressed(mainDat, mainPath);
+        byte[] ecoOrigBytes = Files.readAllBytes(ecoPath);
+
+        EcoSavedData t1 = new EcoSavedData();
+        LegacyEcoMigrator.MigrationResult r1 = LegacyEcoMigrator.migrateFromWorldDataDir(worldDataDir, t1, false);
+        assertEquals(LegacyEcoMigrator.Status.MIGRATED, r1.status());
+        assertEquals(777_000L, t1.treasury.balance);
+        assertTrue(r1.detail().contains("source=module_shop_eco_data.dat"));
+        assertArrayEquals(ecoOrigBytes, Files.readAllBytes(ecoPath), "module_shop_eco_data.dat 必须严格只读");
+
+        // 2) 当 module_shop_eco_data.dat 不存在，且 module_shop_data.dat 包含 Eco 数据时，正确读取 module_shop_data.dat
+        Files.delete(ecoPath);
+        EcoSavedData t2 = new EcoSavedData();
+        LegacyEcoMigrator.MigrationResult r2 = LegacyEcoMigrator.migrateFromWorldDataDir(worldDataDir, t2, false);
+        assertEquals(LegacyEcoMigrator.Status.MIGRATED, r2.status());
+        assertEquals(111_000L, t2.treasury.balance);
+        assertTrue(r2.detail().contains("source=module_shop_data.dat"));
+
+        // 3) 若 module_shop_data.dat 为纯净原版无 Eco 数据，继续向下探测 module_shop.dat
+        CompoundTag plainMain = new CompoundTag();
+        CompoundTag plainInner = new CompoundTag();
+        plainInner.putLong("catalogRevision", 2L);
+        plainMain.put("data", plainInner);
+        NbtIo.writeCompressed(plainMain, mainPath);
+        NbtIo.writeCompressed(wrapTreasury(333_000L), worldDataDir.resolve("module_shop.dat"));
+
+        EcoSavedData t3 = new EcoSavedData();
+        LegacyEcoMigrator.MigrationResult r3 = LegacyEcoMigrator.migrateFromWorldDataDir(worldDataDir, t3, false);
+        assertEquals(LegacyEcoMigrator.Status.MIGRATED, r3.status());
+        assertEquals(333_000L, t3.treasury.balance);
+        assertTrue(r3.detail().contains("source=module_shop.dat"));
+    }
+
+    private static CompoundTag wrapTreasury(long balance) {
+        CompoundTag inner = new CompoundTag();
+        inner.put("treasury", new ShopTreasury(balance, 500_000L).save());
+        CompoundTag root = new CompoundTag();
+        root.put("data", inner);
+        return root;
     }
 }

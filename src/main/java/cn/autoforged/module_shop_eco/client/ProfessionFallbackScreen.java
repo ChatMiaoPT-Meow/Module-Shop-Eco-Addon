@@ -18,7 +18,7 @@ public final class ProfessionFallbackScreen extends Screen {
 
     @Override
     protected void init() {
-        EcoClientState.requestSync();
+        EcoClientBootstrap.requestSync();
         int pw = Math.min(340, this.width - 24);
         int ph = Math.min(220, this.height - 24);
         int left = (this.width - pw) / 2;
@@ -29,7 +29,7 @@ public final class ProfessionFallbackScreen extends Screen {
                                 ? "gui.module_shop_eco.profession.focus_on"
                                 : "gui.module_shop_eco.profession.focus_off"),
                         b -> {
-                            EcoClientState.sendToggleFocus();
+                            EcoClientBootstrap.sendToggleFocus();
                             b.setMessage(Component.translatable(!EcoClientState.focusSellEnabled
                                     ? "gui.module_shop_eco.profession.focus_on"
                                     : "gui.module_shop_eco.profession.focus_off"));
@@ -69,6 +69,7 @@ public final class ProfessionFallbackScreen extends Screen {
                 + " (" + s.healthPct() + "%)";
         g.drawString(this.font, summaryLine, left + 12, top + 26, 0xFFCC66, false);
 
+        boolean zh = EcoClientBootstrap.isZhClient();
         List<EcoClientState.ProfessionView> list = EcoClientState.professions;
         int rowY = top + 44;
         int maxY = top + ph - 36;
@@ -77,7 +78,7 @@ public final class ProfessionFallbackScreen extends Screen {
                 break;
             }
             String line = String.format(Locale.ROOT, "%s  Lv.%d  (+%.1f%% · %.1f)",
-                    pv.localizedName(), pv.level, pv.bonusPct, pv.focusCost);
+                    pv.localizedName(zh), pv.level, pv.bonusPct, pv.focusCost);
             g.drawString(this.font, line, left + 12, rowY, 0xE8ECF2, false);
             rowY += 15;
         }

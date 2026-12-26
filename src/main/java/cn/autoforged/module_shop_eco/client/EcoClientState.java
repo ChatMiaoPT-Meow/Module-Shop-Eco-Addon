@@ -1,31 +1,19 @@
 package cn.autoforged.module_shop_eco.client;
 
-import cn.autoforged.module_shop.api.client.AdminExtensions;
-import cn.autoforged.module_shop.api.client.HomeWidgets;
-import cn.autoforged.module_shop.api.client.ShopModules;
 import cn.autoforged.module_shop_eco.EcoMod;
 import cn.autoforged.module_shop_eco.eco.profession.ProfessionManager;
-import cn.autoforged.module_shop_eco.network.EcoActionPayload;
 import cn.autoforged.module_shop_eco.network.EcoSnapshotPayload;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Locale;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * 客户端同步缓存与官方 API 1.9.0 UI 注册器（侧栏职业页 + 管理页配置入口 + 个人主页经济卡片）。
+ * 纯客户端同步数据缓存（严格不引用任何 {@code net.minecraft.client.*}、{@code neoforge.client.*}
+ * 或 {@code api.client.*} 类型，确保被 {@code EcoNetwork} 在专用服务端加载验证时 100% 安全无 {@code NoClassDefFoundError}）。
+ *
+ * <p>客户端 UI 注册、音效与发包动作位于仅客户端加载的 {@link EcoClientBootstrap}。
  */
 public final class EcoClientState {
     public static final String MODULE_ID = EcoMod.MODID + "_profession";
@@ -64,12 +52,12 @@ public final class EcoClientState {
             this.weekRev = Math.max(0L, row.weekRev());
         }
 
-        public String localizedName() {
-            return isZhClient() ? nameZh : (nameEn.isBlank() ? nameZh : nameEn);
+        public String localizedName(boolean zh) {
+            return zh ? nameZh : (nameEn.isBlank() ? nameZh : nameEn);
         }
 
-        public String localizedDesc() {
-            return isZhClient() ? descZh : (descEn.isBlank() ? descZh : descEn);
+        public String localizedDesc(boolean zh) {
+            return zh ? descZh : (descEn.isBlank() ? descZh : descEn);
         }
     }
 
@@ -110,34 +98,7 @@ public final class EcoClientState {
 
     public static volatile List<ProfessionView> professions = List.of();
 
-    private static volatile boolean uiInstalled;
-
     private EcoClientState() {
-    }
-
-    public static void install(IEventBus modBus) {
-        modBus.addListener((FMLClientSetupEvent e) -> e.enqueueWork(EcoClientState::registerUi));
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> reset());
-    }
-
-    private static synchronized void registerUi() {
-        if (uiInstalled) {
-            return;
-        }
-        uiInstalled = true;
-        ShopModules.registerPage(
-                MODULE_ID,
-                () -> Component.translatable("tab.module_shop_eco.profession"),
-                ProfessionPage::new,
-                ProfessionFallbackScreen::new
-        );
-        AdminExtensions.registerAdminAction(
-                ADMIN_ACTION_ID,
-                () -> Component.translatable("gui.module_shop_eco.profession.config_btn"),
-                EnumSet.allOf(AdminExtensions.AdminMode.class),
-                ctx -> Minecraft.getInstance().setScreen(new ProfessionConfigScreen(ctx.parentScreen()))
-        );
-        HomeWidgets.register(new EcoHomeWidget());
     }
 
     public static void applySnapshot(EcoSnapshotPayload p) {
@@ -199,34 +160,5 @@ public final class EcoClientState {
         blackMarketBuckets = 0;
         blackMarketFullBuckets = 0;
         focusPoints = 0;
-    }
-
-    public static void sendToggleFocus() {
-        if (Minecraft.getInstance().getConnection() != null) {
-            PacketDistributor.sendToServer(EcoActionPayload.simple(EcoActionPayload.Action.TOGGLE_FOCUS));
-        }
-    }
-
-    public static void requestSync() {
-        if (Minecraft.getInstance().getConnection() != null) {
-            PacketDistributor.sendToServer(EcoActionPayload.simple(EcoActionPayload.Action.REQUEST_SYNC));
-        }
-    }
-
-    public static void playClickSound() {
-        try {
-            Minecraft.getInstance().getSoundManager().play(
-                    SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
-        } catch (Throwable ignored) {
-        }
-    }
-
-    public static boolean isZhClient() {
-        try {
-            String code = Minecraft.getInstance().getLanguageManager().getSelected();
-            return code != null && code.toLowerCase(Locale.ROOT).startsWith("zh");
-        } catch (Throwable ignored) {
-            return true;
-        }
     }
 }

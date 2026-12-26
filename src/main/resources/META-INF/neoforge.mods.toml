@@ -13,7 +13,7 @@ Module-Shop 官方独立经济附属（基于公开 MIT API 1.9.0）：
 • 全模组零硬前置品质溢价与废品拒收系统（QualityEvaluator）
 • 八大自由兼修职业专精、每日专注点精销、全服冷门紧缺悬赏与防刷行为守卫
 • 商店主页经济概览卡片（HomeWidget）、职业专精内嵌页面、管理员专精配置界面
-• 无损幂等自动迁移旧版 Module-Shop Eco 2.8.1 世界存档数据（module_shop.dat -> module_shop_eco.dat）
+• 无损幂等自动迁移旧版 Module-Shop Eco 2.8.1 世界存档数据（module_shop_eco_data.dat / module_shop_data.dat / module_shop.dat -> module_shop_eco.dat）
 '''
 
 [[dependencies.module_shop_eco]]

@@ -57,6 +57,12 @@ public final class ClearingHouse {
     public static final String QUOTE_ID = EcoMod.MODID + "_pricing";
     public static final String SHIPPING_ID = EcoMod.MODID + "_shipping";
 
+    /** 受控货架调库回调（默认委托给 {@link EconomyExtensions#adjustMallStock}，单测可注入模拟货架）。 */
+    @FunctionalInterface
+    public interface MallStockAdjuster {
+        int adjustStock(String entryId, int deltaBundles, int minStock, int maxStock);
+    }
+
     private static final ThreadLocal<ShippingPassState> ACTIVE_SHIPPING_PASS = new ThreadLocal<>();
     private static volatile boolean registered;
 
@@ -97,6 +103,21 @@ public final class ClearingHouse {
             return;
         }
         long gameDay = server.overworld().getDayTime() / 24000L;
+        List<CatalogEntryView> mall = List.of();
+        try {
+            mall = ModuleShopApi.catalog().entries(ShopScope.MALL);
+        } catch (Throwable ignored) {
+        }
+        tickBlackMarketDaily(gameDay, data, mall, EconomyExtensions::adjustMallStock);
+    }
+
+    /** 可测试版本：严格按 maxStock 与 bundleCount 单位换算推进每日消化与断供悬赏。 */
+    public static void tickBlackMarketDaily(long gameDay, EcoSavedData data,
+                                            List<CatalogEntryView> mallCatalog,
+                                            MallStockAdjuster stockAdjuster) {
+        if (data == null || !EcoPricing.isEcoActive()) {
+            return;
+        }
         if (data.lastBlackMarketDecayDay == gameDay) {
             return;
         }
@@ -110,11 +131,13 @@ public final class ClearingHouse {
         double decay = EcoConfig.blackMarketDailyDecayRatio();
         double step = EcoConfig.blackMarketScarcityDailyStep();
         double maxScarcity = EcoConfig.blackMarketScarcityMaxBonus();
+        double fullRatio = EcoConfig.blackMarketWarehouseFullRatio();
 
         Set<String> mallPoolKeys = new HashSet<>();
-        try {
-            for (CatalogEntryView entry : ModuleShopApi.catalog().entries(ShopScope.MALL)) {
-                if (entry.unlimited() || entry.stock() <= 0 || entry.stack().isEmpty()) {
+        if (mallCatalog != null) {
+            for (CatalogEntryView entry : mallCatalog) {
+                if (entry == null || entry.unlimited() || entry.permanentLimit()
+                        || entry.maxStock() <= 0 || entry.stack().isEmpty()) {
                     continue;
                 }
                 SupplyMode mode = data.supplyModeFor(entry.entryId(), entry.unlimited(), false);
@@ -126,30 +149,47 @@ public final class ClearingHouse {
                     continue;
                 }
                 mallPoolKeys.add(key);
+                int bc = Math.max(1, entry.bundleCount());
+                int curBundles = Math.max(0, entry.stock());
+                int targetBundles = Math.max(1, entry.maxStock());
+                int targetItems = safeMultiplyInt(targetBundles, bc);
+
                 BlackMarketBucket bucket = data.blackMarket.computeIfAbsent(key,
-                        k -> new BlackMarketBucket(entry.stock(), entry.stock()));
-                bucket.targetCapacity = Math.max(1, entry.stock());
-                if (bucket.currentStock > bucket.targetCapacity) {
-                    int excess = bucket.currentStock - bucket.targetCapacity;
-                    int digest = Math.max(1, (int) Math.round(excess * decay));
-                    int nextStock = Math.max(bucket.targetCapacity, bucket.currentStock - digest);
-                    int actualDelta = nextStock - bucket.currentStock;
-                    bucket.currentStock = nextStock;
-                    if (actualDelta < 0) {
-                        EconomyExtensions.adjustMallStock(entry.entryId(), actualDelta, 0,
-                                bucket.maxWarehouseStock(EcoConfig.blackMarketWarehouseFullRatio()));
+                        k -> new BlackMarketBucket(safeMultiplyInt(curBundles, bc), targetItems));
+                bucket.targetCapacity = targetItems;
+
+                int effectiveBundles = curBundles;
+                if (curBundles > targetBundles) {
+                    int excessBundles = curBundles - targetBundles;
+                    int digestBundles = Math.max(1, (int) Math.round(excessBundles * decay));
+                    int nextBundles = Math.max(targetBundles, curBundles - digestBundles);
+                    int deltaBundles = nextBundles - curBundles;
+                    if (deltaBundles < 0 && stockAdjuster != null) {
+                        int maxBundleCap = Math.max(targetBundles,
+                                (int) Math.round(targetBundles * Math.max(1.0D, fullRatio)));
+                        int updated = stockAdjuster.adjustStock(entry.entryId(), deltaBundles, 0, maxBundleCap);
+                        if (updated >= 0) {
+                            effectiveBundles = updated;
+                        } else {
+                            effectiveBundles = nextBundles;
+                        }
+                    } else {
+                        effectiveBundles = nextBundles;
                     }
                 }
+                // bundleCount == 1 时桶库存与货架完全对齐；bundleCount > 1 时保留不满 1 份的零头计数
+                int remainder = bc > 1 ? Math.max(0, bucket.currentStock % bc) : 0;
+                bucket.currentStock = safeAddInt(safeMultiplyInt(effectiveBundles, bc), remainder);
+
                 if (bucket.lastSettleDay != gameDay) {
                     bucket.lastSettleDay = gameDay;
-                    if (bucket.currentStock <= 0 && step > 0.0D && maxScarcity > 0.0D) {
+                    if (effectiveBundles <= 0 && step > 0.0D && maxScarcity > 0.0D) {
                         bucket.scarcityBonus = Math.min(maxScarcity, bucket.scarcityBonus + step);
-                    } else if (bucket.currentStock >= bucket.targetCapacity / 2) {
+                    } else if (effectiveBundles >= targetBundles / 2) {
                         bucket.scarcityBonus = 0.0D;
                     }
                 }
             }
-        } catch (Throwable ignored) {
         }
 
         for (Map.Entry<String, BlackMarketBucket> e : data.blackMarket.entrySet()) {
@@ -164,6 +204,27 @@ public final class ClearingHouse {
     /** 将成交物品按比例注入购物城做市库存与黑市库存桶（概率取整确保逐件卖与整批卖长期期望一致）。 */
     public static int injectSoldItemIntoMarket(EcoSavedData data, ItemStack soldStack, int count,
                                                int ruleDailyMax, double toMallRatio) {
+        List<CatalogEntryView> mall = List.of();
+        try {
+            mall = ModuleShopApi.catalog().entries(ShopScope.MALL);
+        } catch (Throwable ignored) {
+        }
+        return injectSoldItemIntoMarket(data, mall, soldStack, count, ruleDailyMax, toMallRatio,
+                EconomyExtensions::adjustMallStock);
+    }
+
+    /**
+     * 可测试版本：
+     * <ul>
+     *   <li>严格使用 {@code entry.maxStock()}（&gt;0）与 {@code !entry.permanentLimit()}，确保售罄（{@code stock == 0}）的 {@code PLAYER_POOL} 货架可被玩家出货重新补满；</li>
+     *   <li>当 {@code bundleCount &gt; 1} 时严格按整份换算（{@code bucket.currentStock / bundleCount}），杜绝卖 64 单件刷出 64 组（4,096 件）的库存膨胀漏洞。</li>
+     * </ul>
+     */
+    public static int injectSoldItemIntoMarket(EcoSavedData data,
+                                               List<CatalogEntryView> mallCatalog,
+                                               ItemStack soldStack, int count,
+                                               int ruleDailyMax, double toMallRatio,
+                                               @Nullable MallStockAdjuster stockAdjuster) {
         if (data == null || soldStack == null || soldStack.isEmpty() || count <= 0 || !EcoPricing.isEcoActive()) {
             return 0;
         }
@@ -179,34 +240,73 @@ public final class ClearingHouse {
 
         double fullRatio = EcoConfig.blackMarketWarehouseFullRatio();
         BlackMarketBucket bucket = EcoPricing.getOrCreateBucket(data, soldStack, ruleDailyMax);
-        bucket.addStock(intoStock, fullRatio);
 
-        // 若购物城存在精确同款 PLAYER_POOL 货架，同步注入货架库存（受满仓上限夹紧）
-        try {
-            for (CatalogEntryView entry : ModuleShopApi.catalog().entries(ShopScope.MALL)) {
-                if (entry.unlimited() || entry.stock() <= 0 || entry.stack().isEmpty()) {
+        if (mallCatalog != null && stockAdjuster != null) {
+            for (CatalogEntryView entry : mallCatalog) {
+                if (entry == null || entry.unlimited() || entry.permanentLimit()
+                        || entry.maxStock() <= 0 || entry.stack().isEmpty()) {
                     continue;
                 }
                 if (data.supplyModeFor(entry.entryId(), entry.unlimited(), false) != SupplyMode.PLAYER_POOL) {
                     continue;
                 }
-                if (ItemStack.isSameItemSameComponents(entry.stack(), soldStack)) {
-                    int maxCap = Math.max(entry.stock(), (int) Math.round(entry.stock() * Math.max(1.0D, fullRatio)));
-                    int updated = EconomyExtensions.adjustMallStock(entry.entryId(), intoStock, 0, maxCap);
+                if (!ItemStack.isSameItemSameComponents(entry.stack(), soldStack)) {
+                    continue;
+                }
+                int bc = Math.max(1, entry.bundleCount());
+                int targetBundles = Math.max(1, entry.maxStock());
+                int curBundles = Math.max(0, entry.stock());
+                int maxBundleCap = Math.max(targetBundles,
+                        (int) Math.round(targetBundles * Math.max(1.0D, fullRatio)));
+                bucket.targetCapacity = safeMultiplyInt(targetBundles, bc);
+
+                if (bc == 1) {
+                    int updated = stockAdjuster.adjustStock(entry.entryId(), intoStock, 0, maxBundleCap);
                     if (updated >= 0) {
                         bucket.currentStock = updated;
-                        bucket.targetCapacity = Math.max(1, entry.stock());
-                        if (updated >= entry.stock() / 2) {
+                        if (updated >= targetBundles / 2) {
                             bucket.scarcityBonus = 0.0D;
                         }
+                    } else {
+                        bucket.addStock(intoStock, fullRatio);
                     }
-                    break;
+                } else {
+                    // 打包货架：单件累计在黑市桶中，满整份 bundleCount 才向购物城货架注入对应份数，零库存膨胀！
+                    int prevRemainder = Math.max(0, bucket.currentStock % bc);
+                    int baseItems = safeAddInt(safeMultiplyInt(curBundles, bc), prevRemainder);
+                    bucket.currentStock = baseItems;
+                    bucket.addStock(intoStock, fullRatio);
+                    int targetTotalBundles = Math.min(maxBundleCap, bucket.currentStock / bc);
+                    int deltaBundles = targetTotalBundles - curBundles;
+                    if (deltaBundles > 0) {
+                        int updated = stockAdjuster.adjustStock(entry.entryId(), deltaBundles, 0, maxBundleCap);
+                        if (updated >= 0) {
+                            int rem = bucket.currentStock % bc;
+                            bucket.currentStock = safeAddInt(safeMultiplyInt(updated, bc), rem);
+                            if (updated >= targetBundles / 2) {
+                                bucket.scarcityBonus = 0.0D;
+                            }
+                        }
+                    }
                 }
+                data.setDirty();
+                return intoStock;
             }
-        } catch (Throwable ignored) {
         }
+
+        bucket.addStock(intoStock, fullRatio);
         data.setDirty();
         return intoStock;
+    }
+
+    private static int safeMultiplyInt(int a, int b) {
+        long res = (long) Math.max(0, a) * (long) Math.max(1, b);
+        return res > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) res;
+    }
+
+    private static int safeAddInt(int a, int b) {
+        long res = (long) Math.max(0, a) + (long) Math.max(0, b);
+        return res > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) res;
     }
 
     /** 玩家当日外币结汇个人上限（随最高职业等级温和提额，最高放大 2.0x）。 */
@@ -325,7 +425,7 @@ public final class ClearingHouse {
                     EcoConfig.askFloor(), EcoConfig.askCeiling());
             int deltaPct = base > 0L ? (int) Math.round(((double) (unitAsk - base) / (double) base) * 100.0D) : 0;
             String badge = deltaPct >= 5 ? ("+" + deltaPct + "%") : (deltaPct <= -5 ? (deltaPct + "%") : "");
-            String hint = String.format(Locale.ROOT, "Eco 做市库存 %d/%d", curStock, targetStock);
+            String hint = "i18n:hint.module_shop_eco.mall_stock|" + curStock + "|" + targetStock;
             return PriceQuoteResult.builder()
                     .unitPrice(unitAsk)
                     .totalPrice(totalAsk)
@@ -343,13 +443,14 @@ public final class ClearingHouse {
             QualityEvaluator.QualityResult qr = QualityEvaluator.evaluate(stack);
             if (qr.rejected()) {
                 return PriceQuoteResult.reject("msg.module_shop_eco.waste_rejected",
-                        "废品/烧糊料理已被官方拒收", qr.badge());
+                        "Burnt or failed dishes were rejected", qr.badge());
             }
             int ruleCap = ctx.ruleDailyMax() > 0 ? ctx.ruleDailyMax() : Math.max(0, ctx.maxStock());
             int warehouseLeft = EcoPricing.remainingWarehouseCapacity(data, stack, ruleCap);
             if (warehouseLeft <= 0) {
                 return PriceQuoteResult.reject("msg.module_shop_eco.warehouse_full",
-                        "官方仓库该物资已满仓停收", "满仓停收");
+                        "Official warehouse is full for this item",
+                        "i18n:badge.module_shop_eco.warehouse_full");
             }
             PlayerProfessionProfile career = ctx.playerId() == null ? null : data.career(ctx.playerId());
             long gameDay = currentGameDay();
@@ -359,13 +460,14 @@ public final class ClearingHouse {
                     data, stack, base, qr.multiplier(), profMult, ruleCap, ctx.virtualStockOffset());
             if (dynUnit <= 0L) {
                 return PriceQuoteResult.reject("msg.module_shop_eco.warehouse_full",
-                        "官方仓库该物资已满仓停收", "满仓停收");
+                        "Official warehouse is full for this item",
+                        "i18n:badge.module_shop_eco.warehouse_full");
             }
-            // 二次实时钳位保证任何日内官店降价都不会产生套利空间
             dynUnit = EcoPricing.clampLiveBuybackUnit(data, stack, dynUnit, ctx.virtualStockOffset());
             if (dynUnit <= 0L) {
                 return PriceQuoteResult.reject("msg.module_shop_eco.arbitrage_blocked",
-                        "防套利保护：该商品当前暂不开放回收", "停收");
+                        "Anti-arbitrage protection: buyout temporarily paused",
+                        "i18n:badge.module_shop_eco.suspended");
             }
             int deltaPct = ctx.baseUnitPrice() > 0L
                     ? (int) Math.round(((double) (dynUnit - ctx.baseUnitPrice()) / (double) ctx.baseUnitPrice()) * 100.0D)
@@ -388,12 +490,13 @@ public final class ClearingHouse {
             QualityEvaluator.QualityResult qr = QualityEvaluator.evaluate(stack);
             if (qr.rejected()) {
                 return PriceQuoteResult.reject("msg.module_shop_eco.waste_rejected",
-                        "废品/烧糊料理已被官方拒收", qr.badge());
+                        "Burnt or failed dishes were rejected", qr.badge());
             }
             int warehouseLeft = EcoPricing.remainingWarehouseCapacity(data, stack, ctx.ruleDailyMax());
             if (warehouseLeft <= 0) {
                 return PriceQuoteResult.reject("msg.module_shop_eco.warehouse_full",
-                        "官方仓库该物资已满仓停收", "满仓停收");
+                        "Official warehouse is full for this item",
+                        "i18n:badge.module_shop_eco.warehouse_full");
             }
             PlayerProfessionProfile career = ctx.playerId() == null ? null : data.career(ctx.playerId());
             double profMult = ProfessionManager.previewProfessionMultiplier(data, career, currentGameDay(), stack);
@@ -402,7 +505,8 @@ public final class ClearingHouse {
                     data, stack, base, qr.multiplier(), profMult, ctx.ruleDailyMax(), ctx.virtualStockOffset());
             if (dynUnit <= 0L) {
                 return PriceQuoteResult.reject("msg.module_shop_eco.warehouse_full",
-                        "官方仓库该物资已满仓停收", "满仓停收");
+                        "Official warehouse is full for this item",
+                        "i18n:badge.module_shop_eco.warehouse_full");
             }
             return PriceQuoteResult.builder()
                     .unitPrice(dynUnit)
@@ -504,13 +608,11 @@ public final class ClearingHouse {
             long day = ctx.quotaDay() > 0L ? ctx.quotaDay() : EcoConfig.currentQuotaDay();
             data.treasury.rollDayIfNeeded(day);
 
-            // 1) 外币逆向取款阀门
             if (ctx.kind() == ClearingKind.EXCHANGE_WITHDRAW && !EcoConfig.exchangeAllowWithdraw()) {
                 return ClearingDecision.deny("msg.module_shop_eco.exchange_one_way_only",
-                        "当前仅支持外币单向兑入星币，不可反向取款");
+                        "Only one-way deposit into Star Coins is enabled; withdrawal is disabled");
             }
 
-            // 2) 外币单向结汇三重限额（个人日上限 + 全服日上限 + 国库 12% 占比 + 保底安全线）
             if (ctx.kind() == ClearingKind.EXCHANGE_DEPOSIT && ctx.direction() == ClearingDirection.OUTFLOW) {
                 long budget = availableOutflowBudget(ClearingKind.EXCHANGE_DEPOSIT, ctx.playerId(), day);
                 if (budget <= 0L) {
@@ -519,11 +621,11 @@ public final class ClearingHouse {
                         long personalCap = computePersonalExchangeCap(career);
                         if (personalCap != Long.MAX_VALUE && career.exchangeUsedOn(day) >= personalCap) {
                             return ClearingDecision.deny("msg.module_shop_eco.exchange_daily_cap_reached",
-                                    "今日个人外币兑换额度已用完（提升任意职业等级可提高额度）");
+                                    "Daily personal exchange cap reached");
                         }
                     }
                     return ClearingDecision.deny("msg.module_shop_eco.treasury_capped",
-                            "官方总钱箱已触及安全保底线或今日外币结汇池已耗尽");
+                            "Official Treasury reached its safety reserve floor");
                 }
                 if (ctx.grossStarAmount() > budget) {
                     return ClearingDecision.capStarAmount(budget);
@@ -531,23 +633,22 @@ public final class ClearingHouse {
                 return ClearingDecision.allow();
             }
 
-            // 3) 系统星币支出通道（每日收购 / 全额奖励 / 出货箱 / 系统支出）受国库保底安全线保护
             if (ctx.direction() == ClearingDirection.OUTFLOW) {
                 long spendable = data.treasury.spendableAboveFloor(EcoConfig.treasuryMinFloor());
                 if (spendable <= 0L) {
                     return ClearingDecision.deny("msg.module_shop_eco.treasury_capped",
-                            "官方总钱箱已触及安全保底线，剩余物品已原样保留");
+                            "Official Treasury reached its safety reserve floor");
                 }
                 int maxItems = -1;
                 if (ctx.kind() == ClearingKind.DAILY_BUYBACK_SELL && !ctx.item().isEmpty()) {
                     if (QualityEvaluator.isRejectedWaste(ctx.item())) {
                         return ClearingDecision.deny("msg.module_shop_eco.waste_rejected",
-                                "废品或烧糊料理已被官方拒收");
+                                "Burnt or failed dishes were rejected");
                     }
                     int warehouseLeft = EcoPricing.remainingWarehouseCapacity(data, ctx.item(), 0);
                     if (warehouseLeft <= 0) {
                         return ClearingDecision.deny("msg.module_shop_eco.warehouse_full",
-                                "官方仓库该物资已满仓停收");
+                                "Official warehouse is full for this item");
                     }
                     maxItems = warehouseLeft;
                 }
@@ -586,7 +687,6 @@ public final class ClearingHouse {
                 changed = true;
             }
 
-            // 购物城售出 -> 扣减对应黑市库存桶计数，保持供需联动
             if (ctx.kind() == ClearingKind.MALL_BUY && actualItemCount > 0 && !ctx.item().isEmpty()) {
                 BlackMarketBucket bucket = data.blackMarket.get(EcoPricing.bucketKey(ctx.item()));
                 if (bucket != null) {
@@ -595,7 +695,6 @@ public final class ClearingHouse {
                 }
             }
 
-            // 每日收购成交 -> 按 buybackToMallRatio (默认 30%) 回流市场/黑市，其余 70% 销毁泄洪
             if (ctx.kind() == ClearingKind.DAILY_BUYBACK_SELL && actualItemCount > 0 && !ctx.item().isEmpty()) {
                 injectSoldItemIntoMarket(data, ctx.item(), actualItemCount, 0, EcoConfig.buybackToMallRatio());
                 changed = true;
@@ -620,7 +719,6 @@ public final class ClearingHouse {
             }
             SupplyMode mode = data.supplyModeFor(entryId, false, false);
             if (mode == SupplyMode.PLAYER_POOL) {
-                // 阿尔比恩式 10% 应急底仓：绝不凭空补满抢玩家实业市场
                 return Math.max(1, stockMax / 10);
             }
             return defaultTarget;
@@ -668,7 +766,7 @@ public final class ClearingHouse {
             QualityEvaluator.QualityResult qr = QualityEvaluator.evaluate(stack);
             if (qr.rejected()) {
                 return ShippingModifierResult.reject("msg.module_shop_eco.waste_rejected",
-                        "出货箱内含有烧糊或制作失败的料理，官方拒收，已原样保留", qr.badge());
+                        "Burnt or failed dishes were rejected", qr.badge());
             }
             EcoSavedData data = dataSupplier.get();
             if (data == null) {
@@ -687,7 +785,8 @@ public final class ClearingHouse {
                     : Integer.MAX_VALUE;
             if (EcoPricing.isEcoActive() && warehouseLeft <= 0) {
                 return ShippingModifierResult.reject("msg.module_shop_eco.warehouse_full",
-                        "官方仓库该物资已满仓停收，剩余物品已原样保留", "满仓停收");
+                        "Official warehouse is full for this item",
+                        "i18n:badge.module_shop_eco.warehouse_full");
             }
 
             String profId = ProfessionManager.matchProfessionForOutput(stack);
@@ -722,7 +821,8 @@ public final class ClearingHouse {
                     data, stack, baseUnit, qr.multiplier(), profMult, ctx.baseRuleDailyMax(), passOffset);
             if (dynUnit <= 0L) {
                 return ShippingModifierResult.reject("msg.module_shop_eco.warehouse_full",
-                        "官方仓库该物资已满仓停收，剩余物品已原样保留", "满仓停收");
+                        "Official warehouse is full for this item",
+                        "i18n:badge.module_shop_eco.warehouse_full");
             }
 
             return ShippingModifierResult.builder()

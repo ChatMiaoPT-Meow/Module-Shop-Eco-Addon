@@ -1,6 +1,5 @@
 package cn.autoforged.module_shop_eco;
 
-import cn.autoforged.module_shop_eco.client.EcoClientState;
 import cn.autoforged.module_shop_eco.command.EcoCommands;
 import cn.autoforged.module_shop_eco.data.EcoSavedData;
 import cn.autoforged.module_shop_eco.data.LegacyEcoMigrator;
@@ -12,7 +11,6 @@ import cn.autoforged.module_shop_eco.eco.quality.QualityEvaluator;
 import cn.autoforged.module_shop_eco.network.EcoNetwork;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -29,6 +27,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * Module-Shop: Eco v3.0.0 独立官方附属入口（{@code modid = "module_shop_eco"}）。
  *
  * <p>100% 构建在 Module-Shop 2.1.0+ 公开 MIT API 1.9.0 之上，与主模组零 modid 冲突、零内部类耦合。
+ * 客户端 UI 注册与客户端事件由仅在 {@code Dist.CLIENT} 加载的 {@code EcoClientBootstrap} 独立托管，
+ * 确保本类与网络层在专用服务器（Dedicated Server）上零客户端类字节码引用。
  */
 @Mod(EcoMod.MODID)
 public final class EcoMod {
@@ -36,7 +36,7 @@ public final class EcoMod {
 
     private static int tickCounter;
 
-    public EcoMod(IEventBus modBus, ModContainer container, Dist dist) {
+    public EcoMod(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, EcoConfig.SPEC, "module_shop_eco-common.toml");
         modBus.addListener(EcoNetwork::register);
         modBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ClearingHouse::registerHooks));
@@ -46,10 +46,6 @@ public final class EcoMod {
         NeoForge.EVENT_BUS.addListener(EcoMod::onServerStopping);
         NeoForge.EVENT_BUS.addListener(EcoMod::onServerTick);
         NeoForge.EVENT_BUS.addListener(EcoMod::onPlayerLoggedIn);
-
-        if (dist == Dist.CLIENT) {
-            EcoClientState.install(modBus);
-        }
     }
 
     private static void onRegisterCommands(RegisterCommandsEvent event) {

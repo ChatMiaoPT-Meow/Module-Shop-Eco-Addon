@@ -718,7 +718,7 @@ public final class ProfessionConfigScreen extends Screen {
             for (Hit hit : hits) {
                 if (mx >= hit.x && mx < hit.x + hit.w && my >= hit.y && my < hit.y + hit.h) {
                     for (SkiaTextField tf : skiaFields) tf.blur();
-                    EcoClientState.playClickSound();
+                    EcoClientBootstrap.playClickSound();
                     hit.action.run();
                     return true;
                 }

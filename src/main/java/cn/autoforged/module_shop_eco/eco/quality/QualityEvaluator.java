@@ -155,23 +155,37 @@ public final class QualityEvaluator {
     public static QualityResult evaluateWokDishPure(int stirCount, boolean hasSeasoning, QualityConfig cfg) {
         QualityConfig c = cfg != null ? cfg : config;
         if (stirCount >= 13 && c.rejectFidBurntDish) {
-            return QualityResult.reject("烧糊拒收");
+            return QualityResult.reject("i18n:badge.module_shop_eco.quality_burnt");
         }
         double mult = 1.0D;
-        List<String> badges = new ArrayList<>(2);
+        boolean perfect = false;
+        boolean undercooked = false;
         if (stirCount >= 5 && stirCount <= 9) {
             mult *= c.fidPerfectCookMultiplier;
-            badges.add("完美火候");
+            perfect = true;
         } else {
             mult *= c.fidImperfectCookMultiplier;
-            badges.add(stirCount <= 4 ? "火候欠佳" : "略微过火");
+            undercooked = stirCount <= 4;
         }
         if (hasSeasoning) {
             mult *= c.fidSeasoningBonusMultiplier;
-            badges.add("调味加成");
         }
         mult = Math.min(Math.max(0.10D, mult), c.maxTotalQualityMultiplier);
-        return new QualityResult(false, mult, 0L, String.join("·", badges));
+        String badge;
+        if (perfect) {
+            badge = hasSeasoning
+                    ? "i18n:badge.module_shop_eco.quality_perfect_seasoned"
+                    : "i18n:badge.module_shop_eco.quality_perfect";
+        } else if (undercooked) {
+            badge = hasSeasoning
+                    ? "i18n:badge.module_shop_eco.quality_undercooked_seasoned"
+                    : "i18n:badge.module_shop_eco.quality_undercooked";
+        } else {
+            badge = hasSeasoning
+                    ? "i18n:badge.module_shop_eco.quality_overcooked_seasoned"
+                    : "i18n:badge.module_shop_eco.quality_overcooked";
+        }
+        return new QualityResult(false, mult, 0L, badge);
     }
 
     /** 纯函数计算：酒桶陈酿等级倍率（1~6）。 */
@@ -232,54 +246,51 @@ public final class QualityEvaluator {
         ResourceLocation itemKey = BuiltInRegistries.ITEM.getKey(stack.getItem());
         String itemId = itemKey == null ? "" : itemKey.toString();
         if (rejectedSet.contains(itemId)) {
-            return QualityResult.reject("废品拒收");
+            return QualityResult.reject("i18n:badge.module_shop_eco.quality_waste");
         }
 
         // 0. 防刷底线校验：拒收普通水瓶/无效果基底药水、空餐盘、无词条空附魔书
         if (stack.getItem() instanceof PotionItem) {
             PotionContents pc = stack.get(DataComponents.POTION_CONTENTS);
             if (pc == null || !pc.hasEffects()) {
-                return QualityResult.reject("白水/基底药水拒收");
+                return QualityResult.reject("i18n:badge.module_shop_eco.quality_plain_potion");
             }
         }
         if (stack.getItem() instanceof EnchantedBookItem) {
             ItemEnchantments bk = stack.get(DataComponents.STORED_ENCHANTMENTS);
             if (bk == null || bk.isEmpty()) {
-                return QualityResult.reject("空附魔书拒收");
+                return QualityResult.reject("i18n:badge.module_shop_eco.quality_empty_book");
             }
         }
 
         QualityConfig cfg = config;
         double mult = 1.0D;
         long floorPrice = 0L;
-        List<String> badges = new ArrayList<>(2);
+        String primaryBadge = "";
 
         // 1. 烟火凡人心（fidworkblock）火候与调味检测
         CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
         if (("fidworkblock:plate".equals(itemId) || "fidworkblock:long_plate".equals(itemId)
                 || "fidworkblock:small_plate".equals(itemId))
                 && (customData == null || customData.isEmpty())) {
-            return QualityResult.reject("空盘拒收");
+            return QualityResult.reject("i18n:badge.module_shop_eco.quality_empty_plate");
         }
         if (customData != null && !customData.isEmpty()) {
             CompoundTag root = customData.copyTag();
             if (root.contains("WokDish", Tag.TAG_COMPOUND)) {
                 CompoundTag wok = root.getCompound("WokDish");
+                boolean hasSeasoning = !root.getString("seasoning").isEmpty();
                 if (wok.contains("StirCount", Tag.TAG_ANY_NUMERIC)) {
                     int stir = wok.getInt("StirCount");
-                    if (stir >= 13 && cfg.rejectFidBurntDish) {
-                        return QualityResult.reject("烧糊拒收");
-                    } else if (stir >= 5 && stir <= 9) {
-                        mult *= cfg.fidPerfectCookMultiplier;
-                        badges.add("完美火候");
-                    } else {
-                        mult *= cfg.fidImperfectCookMultiplier;
-                        badges.add(stir <= 4 ? "火候欠佳" : "略微过火");
+                    QualityResult wokRes = evaluateWokDishPure(stir, hasSeasoning, cfg);
+                    if (wokRes.rejected()) {
+                        return wokRes;
                     }
-                }
-                if (!root.getString("seasoning").isEmpty()) {
+                    mult *= wokRes.multiplier();
+                    primaryBadge = wokRes.badge();
+                } else if (hasSeasoning) {
                     mult *= cfg.fidSeasoningBonusMultiplier;
-                    badges.add("调味加成");
+                    primaryBadge = "i18n:badge.module_shop_eco.quality_seasoned";
                 }
             }
         }
@@ -293,7 +304,9 @@ public final class QualityEvaluator {
                 double m = table[level - 1];
                 if (m > 1.001D) {
                     mult *= m;
-                    badges.add(level + "级陈酿");
+                    if (primaryBadge.isEmpty()) {
+                        primaryBadge = "i18n:badge.module_shop_eco.quality_brew|" + level;
+                    }
                 }
             }
         }
@@ -304,14 +317,18 @@ public final class QualityEvaluator {
             boolean golden = fishCompound.getBoolean("golden");
             if (golden) {
                 mult *= cfg.starcatcherGoldenMultiplier;
-                badges.add("黄金鱼");
+                if (primaryBadge.isEmpty()) {
+                    primaryBadge = "i18n:badge.module_shop_eco.quality_golden_fish";
+                }
             } else if (fishCompound.contains("percentile", Tag.TAG_ANY_NUMERIC)) {
                 float pct = fishCompound.getFloat("percentile");
                 if (pct >= 0.0F && pct < 50.0F) {
                     double sizeBonus = cfg.starcatcherTopSizeMaxBonus * ((50.0D - pct) / 50.0D);
                     if (sizeBonus > 0.02D) {
                         mult *= (1.0D + sizeBonus);
-                        badges.add("大体型");
+                        if (primaryBadge.isEmpty()) {
+                            primaryBadge = "i18n:badge.module_shop_eco.quality_trophy_fish";
+                        }
                     }
                 }
             }
@@ -326,7 +343,9 @@ public final class QualityEvaluator {
             double wBonus = Math.min(cfg.fidaWeightMaxBonus, (weight - cfg.fidaWeightBaseline) * cfg.fidaWeightSlope);
             if (wBonus > 0.02D) {
                 mult *= (1.0D + wBonus);
-                badges.add(String.format(Locale.ROOT, "%.1f斤优品", weight));
+                if (primaryBadge.isEmpty()) {
+                    primaryBadge = "i18n:badge.module_shop_eco.quality_weight|" + String.format(Locale.ROOT, "%.1f", weight);
+                }
             }
         }
 
@@ -344,7 +363,9 @@ public final class QualityEvaluator {
                     double scrollMult = Math.min(cfg.maxTotalQualityMultiplier, rarityMult * levelMult);
                     mult *= scrollMult;
                     floorPrice = Math.max(floorPrice, Math.round(35L * scrollMult));
-                    badges.add("Lv." + spellLevel + "卷轴");
+                    if (primaryBadge.isEmpty()) {
+                        primaryBadge = "i18n:badge.module_shop_eco.quality_scroll|" + spellLevel;
+                    }
                 }
             }
         }
@@ -366,8 +387,8 @@ public final class QualityEvaluator {
             double bookMult = Math.min(3.50D, Math.max(1.0D, 0.85D + enchScore * 0.35D));
             mult *= bookMult;
             floorPrice = Math.max(floorPrice, Math.round(40L * enchScore));
-            if (bookMult > 1.08D) {
-                badges.add("高阶附魔");
+            if (bookMult > 1.08D && primaryBadge.isEmpty()) {
+                primaryBadge = "i18n:badge.module_shop_eco.quality_high_enchant";
             }
         }
 
@@ -377,19 +398,24 @@ public final class QualityEvaluator {
             int qLv = qf.getInt("level");
             if (qLv == 1) {
                 mult *= 1.15D;
-                badges.add("铁星品质");
+                if (primaryBadge.isEmpty()) {
+                    primaryBadge = "i18n:badge.module_shop_eco.quality_iron_star";
+                }
             } else if (qLv == 2) {
                 mult *= 1.35D;
-                badges.add("金星品质");
+                if (primaryBadge.isEmpty()) {
+                    primaryBadge = "i18n:badge.module_shop_eco.quality_gold_star";
+                }
             } else if (qLv >= 3) {
                 mult *= 1.65D;
-                badges.add("钻星品质");
+                if (primaryBadge.isEmpty()) {
+                    primaryBadge = "i18n:badge.module_shop_eco.quality_diamond_star";
+                }
             }
         }
 
         mult = Math.min(Math.max(0.10D, mult), cfg.maxTotalQualityMultiplier);
-        String badgeText = badges.isEmpty() ? "" : String.join("·", badges);
-        return new QualityResult(false, mult, floorPrice, badgeText);
+        return new QualityResult(false, mult, floorPrice, primaryBadge);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

@@ -45,7 +45,7 @@ public final class ProfessionPage implements AddonPage {
                 });
         search.setValue(query);
         host.registerInput(search.editBox());
-        EcoClientState.requestSync();
+        EcoClientBootstrap.requestSync();
     }
 
     private static String tr(String key, Object... args) {
@@ -80,10 +80,11 @@ public final class ProfessionPage implements AddonPage {
             V2.empty(c, tr("gui.module_shop_eco.profession.disabled"), x, y, f.w(), f.h());
             return;
         }
+        boolean zh = EcoClientBootstrap.isZhClient();
         List<EcoClientState.ProfessionView> all = EcoClientState.professions;
         List<EcoClientState.ProfessionView> nextShown = new ArrayList<>();
         for (EcoClientState.ProfessionView pv : all) {
-            if (matchesQuery(query, pv.localizedName(), pv.id, pv.localizedDesc())) {
+            if (matchesQuery(query, pv.localizedName(zh), pv.id, pv.localizedDesc(zh))) {
                 nextShown.add(pv);
             }
         }
@@ -152,6 +153,7 @@ public final class ProfessionPage implements AddonPage {
         Draw.fill(c, x, y, w, OVERVIEW_H, 0, Draw.alpha(ShopTheme.card(), 0.6F));
         Draw.hairline(c, x, y + OVERVIEW_H - 0.5F, w, ShopTheme.borderDim());
 
+        boolean zh = EcoClientBootstrap.isZhClient();
         String topJobName = "—";
         long totalWeekRev = 0L;
         int bestLv = 0;
@@ -159,7 +161,7 @@ public final class ProfessionPage implements AddonPage {
             totalWeekRev += pv.weekRev;
             if (pv.level > bestLv) {
                 bestLv = pv.level;
-                topJobName = pv.localizedName() + " Lv." + pv.level;
+                topJobName = pv.localizedName(zh) + " Lv." + pv.level;
             }
         }
         int healthPct = (int) Math.round(EcoClientState.treasuryHealth * 100.0D);
@@ -220,6 +222,7 @@ public final class ProfessionPage implements AddonPage {
                     x, y + V2.HEAD, w, h - V2.HEAD);
             return;
         }
+        boolean zh = EcoClientBootstrap.isZhClient();
         List<EcoClientState.ProfessionView> rows = shown;
         ItemOverlay items = f.host().items();
         TABLE.render(c, items, f.mouseX(), f.mouseY(), f.dtMs(), rows.size(), (cv, row, ry, hover) -> {
@@ -233,7 +236,7 @@ public final class ProfessionPage implements AddonPage {
                     ? tr("gui.module_shop_eco.profession.scarce", Math.round(pv.scarcityPct)) : null;
             float tagReserve = scarceStr != null ? (V2.tagWidth(scarceStr) + 4.0F) : 0.0F;
             float nameMax = Math.max(16.0F, cols[1][1] - tagReserve);
-            float nw = V2.bold(cv, pv.localizedName(), V2.FS, ShopTheme.text(),
+            float nw = V2.bold(cv, pv.localizedName(zh), V2.FS, ShopTheme.text(),
                     cols[1][0], cy, nameMax, Text.Align.LEFT);
             if (scarceStr != null) {
                 V2.tag(cv, scarceStr, ShopTheme.gold(), cols[1][0] + Math.min(nw, nameMax) + 4, cy);
@@ -262,10 +265,11 @@ public final class ProfessionPage implements AddonPage {
                     cols[5][0], cy, cols[5][1] + 0.5F, Text.Align.RIGHT);
 
             float descGutter = TABLE.scroll().canScroll() ? 12.0F : 0.0F;
-            V2.text(cv, pv.localizedDesc(), V2.FS_XS, ShopTheme.text2(), cols[6][0], cy,
+            String desc = pv.localizedDesc(zh);
+            V2.text(cv, desc, V2.FS_XS, ShopTheme.text2(), cols[6][0], cy,
                     Math.max(16.0F, cols[6][1] - descGutter), Text.Align.LEFT);
-            if (hover > 0.5F && !pv.localizedDesc().isEmpty()) {
-                f.host().textTooltip(Component.literal(pv.localizedName() + "：" + pv.localizedDesc()));
+            if (hover > 0.5F && !desc.isEmpty()) {
+                f.host().textTooltip(Component.literal(pv.localizedName(zh) + ": " + desc));
             }
         });
     }
@@ -283,14 +287,14 @@ public final class ProfessionPage implements AddonPage {
         }
         if (configBtnRect != null && mx >= configBtnRect[0] && mx < configBtnRect[0] + configBtnRect[2]
                 && my >= configBtnRect[1] && my < configBtnRect[1] + configBtnRect[3]) {
-            EcoClientState.playClickSound();
+            EcoClientBootstrap.playClickSound();
             Minecraft.getInstance().setScreen(new ProfessionConfigScreen(f.host().screen()));
             return true;
         }
         if (focusBtnRect != null && mx >= focusBtnRect[0] && mx < focusBtnRect[0] + focusBtnRect[2]
                 && my >= focusBtnRect[1] && my < focusBtnRect[1] + focusBtnRect[3]) {
-            EcoClientState.playClickSound();
-            EcoClientState.sendToggleFocus();
+            EcoClientBootstrap.playClickSound();
+            EcoClientBootstrap.sendToggleFocus();
             return true;
         }
         if (TABLE.pressBar(mx, my)) {

@@ -1,5 +1,7 @@
 package cn.autoforged.module_shop_eco.eco;
 
+import cn.autoforged.module_shop.api.catalog.CatalogEntryView;
+import cn.autoforged.module_shop.api.catalog.ShopScope;
 import cn.autoforged.module_shop.api.eco.ClearingContext;
 import cn.autoforged.module_shop.api.eco.ClearingDecision;
 import cn.autoforged.module_shop.api.eco.ClearingDirection;
@@ -84,6 +86,8 @@ class EcoClearingAndQuoteHooksTest {
             long expectedTotal = EcoPricing.quoteBatchAskPure(100L, 20, 100, 10, 0.75D, 1.85D);
             assertEquals(expectedTotal, resolved.totalPrice(), "批量积分总价必须与纯数学核严格一致");
             assertTrue(resolved.badge().startsWith("+"), "涨价时应输出正涨幅徽标");
+            assertEquals("i18n:hint.module_shop_eco.mall_stock|20|100", resolved.marketHint(),
+                    "市场提示必须采用 i18n 键格式支持双语客户端");
 
             for (PriceQuoteContext staticCtx : new PriceQuoteContext[]{
                     PriceQuoteContext.builder(TradeScope.MALL).entryId("mall-static")
@@ -295,6 +299,85 @@ class EcoClearingAndQuoteHooksTest {
                     .build());
             assertTrue(fullRes.rejected(), "仓库达到 2.0x 容量上限时必须拒收防挂机倾销");
             assertEquals("msg.module_shop_eco.warehouse_full", fullRes.rejectReasonKey());
+            assertEquals("i18n:badge.module_shop_eco.warehouse_full", fullRes.badge());
         }
+    }
+
+    @Test
+    @DisplayName("5. [P1-1] 售罄 PLAYER_POOL 货架可被出货补货 + bundleCount>1 防库存膨胀与防 82% 拆包套利 + permanentLimit 跳过")
+    void soldOutRestockBundleAntiArbitrageAndPermanentLimitSkip() {
+        EcoSavedData data = new EcoSavedData();
+        data.treasury = new ShopTreasury(500_000L, 500_000L);
+        data.setSupplyMode("mall-soldout-wheat", SupplyMode.PLAYER_POOL);
+        data.setSupplyMode("mall-64pack-carrot", SupplyMode.PLAYER_POOL);
+        data.setSupplyMode("mall-perm-apple", SupplyMode.PLAYER_POOL);
+
+        // 1) 售罄（stock=0, maxStock=64, bundleCount=1）的 PLAYER_POOL 货架必须能被玩家出货重新补满
+        int[] wheatShelfStock = {0};
+        CatalogEntryView soldOutWheat = new CatalogEntryView(
+                ShopScope.MALL, "mall-soldout-wheat", new ItemStack(Items.WHEAT),
+                20L, wheatShelfStock[0], false, 64, 1, false);
+        int injectedWheat = ClearingHouse.injectSoldItemIntoMarket(
+                data, List.of(soldOutWheat), new ItemStack(Items.WHEAT), 15, 0, 1.0D,
+                (entryId, delta, minS, maxS) -> {
+                    assertEquals("mall-soldout-wheat", entryId);
+                    wheatShelfStock[0] = Math.max(minS, Math.min(maxS, wheatShelfStock[0] + delta));
+                    return wheatShelfStock[0];
+                });
+        assertEquals(15, injectedWheat);
+        assertEquals(15, wheatShelfStock[0], "售罄的 PLAYER_POOL 货架必须被玩家出货重新补至 15");
+        assertEquals(64, data.blackMarket.get("minecraft:wheat").targetCapacity, "目标容量必须锚定 maxStock=64 而非当前 stock");
+
+        // 2) bundleCount=64 打包货架：卖 32 个单件不得刷出 32 组；再卖 32 个凑齐 64 才注入 +1 组；再卖 128 个注入 +2 组
+        int[] carrotBundleStock = {0};
+        ClearingHouse.MallStockAdjuster carrotAdj = (entryId, delta, minS, maxS) -> {
+            assertEquals("mall-64pack-carrot", entryId);
+            carrotBundleStock[0] = Math.max(minS, Math.min(maxS, carrotBundleStock[0] + delta));
+            return carrotBundleStock[0];
+        };
+        CatalogEntryView carrotPack0 = new CatalogEntryView(
+                ShopScope.MALL, "mall-64pack-carrot", new ItemStack(Items.CARROT),
+                640L, carrotBundleStock[0], false, 10, 64, false);
+        ClearingHouse.injectSoldItemIntoMarket(data, List.of(carrotPack0), new ItemStack(Items.CARROT), 32, 0, 1.0D, carrotAdj);
+        assertEquals(0, carrotBundleStock[0], "卖 32 单件不满 1 组(64)，货架份数必须为 0");
+
+        ClearingHouse.injectSoldItemIntoMarket(data, List.of(carrotPack0), new ItemStack(Items.CARROT), 32, 0, 1.0D, carrotAdj);
+        assertEquals(1, carrotBundleStock[0], "累计卖满 64 单件后，货架份数应精确 +1 组");
+
+        CatalogEntryView carrotPack1 = new CatalogEntryView(
+                ShopScope.MALL, "mall-64pack-carrot", new ItemStack(Items.CARROT),
+                640L, carrotBundleStock[0], false, 10, 64, false);
+        ClearingHouse.injectSoldItemIntoMarket(data, List.of(carrotPack1), new ItemStack(Items.CARROT), 128, 0, 1.0D, carrotAdj);
+        assertEquals(3, carrotBundleStock[0], "再卖 128 单件后，货架份数应精确达到 3 组（绝不膨胀成 192 组）");
+
+        // 3) bundleCount=64 防套利：64 件一组卖 640 星币（静态等值 10 星币/件），单件回收价绝不得用 640 当锚点！
+        CatalogEntryView staticPack = new CatalogEntryView(
+                ShopScope.MALL, "mall-static-pack", new ItemStack(Items.POTATO),
+                640L, 10, false, 10, 64, true); // permanentLimit=true -> 静态价 640 / 64 = 10/件
+        long clampedPotato = EcoPricing.computeBuyoutUnitWithCatalog(
+                data, List.of(staticPack), List.of(), new ItemStack(Items.POTATO),
+                500L, 1.0D, 2.0D, 64, 0);
+        assertTrue(clampedPotato <= 8L, "64件卖640(均价10)的商品单件回收价必须钳位在 8 星币以内，实得: " + clampedPotato);
+
+        // 64 件一组只卖 32 星币（均价 0.5 < 1 星币/件）：单件回收价必须直接钳位为 0 严禁套利！
+        CatalogEntryView cheapPack = new CatalogEntryView(
+                ShopScope.MALL, "mall-cheap-pack", new ItemStack(Items.COBBLESTONE),
+                32L, 10, false, 10, 64, true);
+        long clampedCobble = EcoPricing.computeBuyoutUnitWithCatalog(
+                data, List.of(cheapPack), List.of(), new ItemStack(Items.COBBLESTONE),
+                50L, 1.0D, 1.5D, 64, 0);
+        assertEquals(0L, clampedCobble, "均价低于 1 星币的打包商品必须直接禁止卖回套利");
+
+        // 4) permanentLimit=true 货架严禁被出货注入改库存
+        int[] permStock = {1};
+        CatalogEntryView permApple = new CatalogEntryView(
+                ShopScope.MALL, "mall-perm-apple", new ItemStack(Items.APPLE),
+                100L, permStock[0], false, 5, 1, true);
+        ClearingHouse.injectSoldItemIntoMarket(data, List.of(permApple), new ItemStack(Items.APPLE), 10, 0, 1.0D,
+                (entryId, delta, minS, maxS) -> {
+                    fail("permanentLimit=true 的货架绝不允许被 adjustMallStock 注入库存");
+                    return -1;
+                });
+        assertEquals(1, permStock[0]);
     }
 }

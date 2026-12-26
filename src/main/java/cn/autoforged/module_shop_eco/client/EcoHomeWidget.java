@@ -59,13 +59,14 @@ public final class EcoHomeWidget implements HomeWidget {
     ) {}
 
     public static Summary currentSummary() {
+        boolean zh = EcoClientBootstrap.isZhClient();
         String topLabel = "—";
         int bestLv = 0;
         ItemStack icon = null;
         for (EcoClientState.ProfessionView pv : EcoClientState.professions) {
             if (pv != null && pv.level > bestLv) {
                 bestLv = pv.level;
-                topLabel = pv.localizedName() + " Lv." + pv.level;
+                topLabel = pv.localizedName(zh) + " Lv." + pv.level;
                 icon = pv.icon;
             }
         }
@@ -147,7 +148,7 @@ public final class EcoHomeWidget implements HomeWidget {
         if (button != 0 || !ctx.contains(mouseX, mouseY)) {
             return false;
         }
-        EcoClientState.playClickSound();
+        EcoClientBootstrap.playClickSound();
         ctx.openModule(EcoClientState.MODULE_ID);
         return true;
     }

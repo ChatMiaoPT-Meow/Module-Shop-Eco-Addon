@@ -61,9 +61,12 @@ public final class ProfessionManager {
         return ProfessionConfig.get().activeMap().get(professionId);
     }
 
-    public static String displayNameZh(String professionId) {
+    public static Component displayNameComponent(String professionId) {
         ProfessionConfig.ProfessionSpec s = specOf(professionId);
-        return s != null && s.nameZh != null ? s.nameZh : professionId;
+        String fallback = s != null && s.nameEn != null && !s.nameEn.isBlank()
+                ? s.nameEn
+                : (s != null && s.nameZh != null ? s.nameZh : professionId);
+        return Component.translatableWithFallback("prof.module_shop_eco." + professionId, fallback);
     }
 
     public static String iconIdOf(ProfessionConfig.ProfessionSpec spec) {
@@ -390,9 +393,10 @@ public final class ProfessionManager {
                 ? "MAX"
                 : (curXp + "/" + nextReq);
 
+        Component profName = displayNameComponent(professionId);
         player.displayClientMessage(
                 Component.translatable("msg.module_shop_eco.xp_gain",
-                                spec.nameZh, newLevel, amount, progressText)
+                                profName, newLevel, amount, progressText)
                         .withStyle(ChatFormatting.GOLD),
                 true
         );
@@ -403,7 +407,7 @@ public final class ProfessionManager {
                     newLevel, EcoConfig.maxProfessionPriceBonus(), 1.0D) - 1.0D) * 100.0D;
             double focusCost = EcoPricing.computeFocusCostPerItem(newLevel, EcoConfig.baseFocusCostPerItem());
             player.sendSystemMessage(Component.translatable("msg.module_shop_eco.level_up",
-                    spec.nameZh,
+                    profName,
                     newLevel,
                     String.format(Locale.ROOT, "%.1f", bonusPct),
                     String.format(Locale.ROOT, "%.1f", focusCost)

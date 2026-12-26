@@ -146,7 +146,10 @@ public final class EcoCommands {
             PlayerProfessionProfile career = data.career(sp.getUUID());
             ProfessionManager.ensureFocusRefreshed(career);
             String topId = ProfessionManager.topProfessionOf(career);
-            String topLabel = topId.isEmpty() ? "-" : (ProfessionManager.displayNameZh(topId) + " Lv." + career.getLevel(topId));
+            Component topLabel = topId.isEmpty()
+                    ? Component.literal("-")
+                    : Component.empty().append(ProfessionManager.displayNameComponent(topId))
+                            .append(" Lv." + career.getLevel(topId));
             source.sendSuccess(() -> Component.translatable("cmd.module_shop_eco.status_player",
                     topLabel,
                     (int) Math.floor(Math.max(0.0D, career.focusPoints)),
@@ -217,8 +220,9 @@ public final class EcoCommands {
         }
         int newLv = ProfessionManager.grantXp(target, profId, amount, "admin");
         EcoNetwork.syncPlayer(target);
+        Component profName = ProfessionManager.displayNameComponent(profId);
         source.sendSuccess(() -> Component.translatable("cmd.module_shop_eco.prof_xp_granted",
-                target.getGameProfile().getName(), spec.nameZh, amount, newLv).withStyle(ChatFormatting.GREEN), true);
+                target.getGameProfile().getName(), profName, amount, newLv).withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 

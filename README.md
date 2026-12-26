@@ -19,7 +19,7 @@ Official standalone economy & profession addon for **Module-Shop 2.1.0+** (NeoFo
   - **Eco Overview Home Card** on Player Home (`HomeWidgets.register`)
   - Admin **Profession Specialization Config Screen** (`AdminExtensions.registerAdminAction`)
 - **Idempotent Legacy Eco 2.8.1 Save Migration (`LegacyEcoMigrator`)**:
-  - Automatically detects and migrates `treasury`, `blackMarket`, `accounts.<uuid>.career`, and `mallPool[].supplyMode` from old `data/module_shop.dat` into independent `data/module_shop_eco.dat` without ever modifying `module_shop.dat`
+  - Automatically probes `data/module_shop_eco_data.dat` -> `data/module_shop_data.dat` -> `data/module_shop.dat` strictly read-only and migrates `treasury`, `blackMarket`, `accounts.<uuid>.career`, and `mallPool[].supplyMode` into independent `data/module_shop_eco.dat` without ever modifying legacy files
 
 ## Commands
 - `/shopeco status` (or `/eco status`) — View treasury, market health, black market status, and personal profession/focus overview
@@ -30,7 +30,7 @@ Official standalone economy & profession addon for **Module-Shop 2.1.0+** (NeoFo
 - `/shopeco bind_cook` *(OP 2)* — Bind/unbind targeted block as Chef cooking block
 - `/shopeco supply <entryId> <static|player_pool|system_sink>` *(OP 2)*
 - `/shopeco reload` *(OP 2)* — Reload `professions.json` & `quality_rules.json`
-- `/shopeco migrate [force]` *(OP 2)* — Run/re-run read-only migration from legacy Eco 2.8.1 `module_shop.dat`
+- `/shopeco migrate [force]` *(OP 2)* — Run/re-run read-only migration from legacy Eco 2.8.1 saves (`module_shop_eco_data.dat` / `module_shop_data.dat` / `module_shop.dat`)
 
 ## Building
 Place `module_shop-2.1.0-api.jar` into `libs/` (or pass `-Pmodule_shop_api_jar=/path/to/module_shop-2.1.0-api.jar`) and run:
