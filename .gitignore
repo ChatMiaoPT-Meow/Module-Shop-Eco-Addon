@@ -1,0 +1,13 @@
+.gradle/
+build/
+run/
+run-data/
+logs/
+.atomlib/
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+out/
+libs/*.jar
