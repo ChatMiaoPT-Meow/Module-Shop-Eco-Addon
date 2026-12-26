@@ -137,7 +137,7 @@
   "badge.module_shop_eco.quality_diamond_star": "钻星品质",
   "gui.module_shop_eco.home_widget.treasury_inline": "国库 %s · 景气 %s%%",
   "gui.module_shop_eco.home_widget.focus_label": "可用专注 %s / %s",
-  "gui.module_shop_eco.home_widget.today_flow": "今日钱箱 +%s / −%s",
+  "gui.module_shop_eco.home_widget.today_flow": "今日钱箱 +%s / %s",
   "gui.module_shop_eco.home_widget.open_hint": "点击进入职业专精 ›",
   "gui.module_shop_eco.home_widget.act_open": "打开职业专精",
   "gui.module_shop_eco.home_widget.act_focus_on": "开启专注精销",

@@ -18,15 +18,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * 玩家个人主页（Home）上的 Eco 经济与职业专精小组件（基于公开 MIT API 1.9.0 {@link HomeWidget}）。
+ * 玩家个人主页（Home）上的 Apple Bento 风格 Eco 经济与职业专精小组件（基于公开 MIT API 1.9.0 {@link HomeWidget}）。
  *
- * <p>原生支持 iOS 风格三档尺寸自适应（由宿主统一绘制 5px 圆角底板与 0.75px 外框）：
- * <ul>
- *   <li>{@link Size#SMALL}（1×1，68px）：主力职业 + 专注进度条 + 国库与景气度；</li>
- *   <li>{@link Size#MEDIUM}（2×1，68px）：全宽横栏，完整呈现主力职业、专注点、国库景气度与今日钱箱收支；</li>
- *   <li>{@link Size#LARGE}（2×2，144px）：完整仪表盘，展开前 3 活跃职业进度条、加成比例、专注点与今日钱箱收支；</li>
- *   <li>右键菜单附带「打开职业专精」与「开启/关闭专注精销」快捷操作。</li>
- * </ul>
+ * <p>原生适配 3 列 Bento 网格三档尺寸（1×1 = 84px / 2×1 = 84px / 2×2 = 176px，由宿主统一绘制 9px Apple 圆角卡片与投影）。
  */
 public final class EcoHomeWidget implements HomeWidget {
     @Override
@@ -46,7 +40,7 @@ public final class EcoHomeWidget implements HomeWidget {
 
     @Override
     public Set<Size> supportedSizes() {
-        return EnumSet.allOf(Size.class);
+        return EnumSet.of(Size.SMALL, Size.MEDIUM, Size.LARGE);
     }
 
     @Override
@@ -79,7 +73,6 @@ public final class EcoHomeWidget implements HomeWidget {
         return EcoClientState.ecoEnabled || EcoClientState.profEnabled;
     }
 
-    /** 纯方法汇总卡片展示摘要（便于无 Skija 环境的 JUnit 安全单测）。 */
     public record Summary(
             String topProfessionLabel,
             int focusPoints,
@@ -128,14 +121,54 @@ public final class EcoHomeWidget implements HomeWidget {
     public void render(Canvas canvas, Context ctx) {
         Summary s = currentSummary();
         Size size = ctx.size();
-        switch (size) {
-            case LARGE -> renderLarge(canvas, ctx, s);
-            case MEDIUM -> renderMedium(canvas, ctx, s);
-            default -> renderSmall(canvas, ctx, s);
+        if (size == Size.LARGE || size == Size.WIDE_TALL || size == Size.HERO) {
+            renderLarge(canvas, ctx, s);
+        } else if (size == Size.MEDIUM || size == Size.BANNER) {
+            renderMedium(canvas, ctx, s);
+        } else {
+            renderSmall(canvas, ctx, s);
         }
         if (ctx.hovered()) {
             ctx.textTooltip(Component.translatable("gui.module_shop_eco.home_widget.tooltip"));
         }
+    }
+
+    private static void drawPill(Canvas c, String label, int accentColor, float rightX, float cy) {
+        float pw = Math.max(24.0F, V2.width(label, V2.FS_XS, true) + 10.0F);
+        float ph = 13.0F;
+        float px = rightX - pw;
+        float py = cy - ph * 0.5F;
+        Draw.fill(c, px, py, pw, ph, ph * 0.5F, Draw.alpha(accentColor, 0.14F));
+        Draw.stroke(c, px, py, pw, ph, ph * 0.5F, 0.6F, Draw.alpha(accentColor, 0.36F));
+        V2.bold(c, label, V2.FS_XS, accentColor, px + 2.0F, cy, pw - 4.0F, Text.Align.CENTER);
+    }
+
+    private static void drawCapsuleBar(Canvas c, float x, float y, float w, float ratio, int fillColor) {
+        float h = 4.5F;
+        float r = h * 0.5F;
+        float clamped = Math.max(0.0F, Math.min(1.0F, ratio));
+        Draw.fill(c, x, y, w, h, r, Draw.alpha(ShopTheme.borderDim(), 0.72F));
+        if (clamped > 0.005F) {
+            Draw.fill(c, x, y, Math.max(h, w * clamped), h, r, fillColor);
+        }
+    }
+
+    private static float drawSquircleIcon(Canvas c, @org.jetbrains.annotations.Nullable ItemOverlay items,
+                                          @org.jetbrains.annotations.Nullable ItemStack icon,
+                                          float ix, float cy, int tintColor) {
+        if (items == null || icon == null || icon.isEmpty()) {
+            return 0.0F;
+        }
+        float box = 16.0F;
+        float by = cy - box * 0.5F;
+        Draw.fill(c, ix, by, box, box, 4.5F, Draw.alpha(tintColor, 0.14F));
+        Draw.stroke(c, ix, by, box, box, 4.5F, 0.5F, Draw.alpha(tintColor, 0.28F));
+        items.add(icon, ix + 2.0F, by + 2.0F, 12.0F, false);
+        return box + 6.0F;
+    }
+
+    private static String formatOut(long amount) {
+        return amount <= 0L ? "0" : "−" + V2.money(amount);
     }
 
     private void renderSmall(Canvas canvas, Context ctx, Summary s) {
@@ -145,28 +178,27 @@ public final class EcoHomeWidget implements HomeWidget {
         float h = ctx.h();
         float pad = ctx.pad();
         float ix = x + pad;
-        float iw = Math.max(20.0F, w - pad * 2.0F);
+        float iw = Math.max(24.0F, w - pad * 2.0F);
 
         String title = Component.translatable("gui.module_shop_eco.home_widget.title").getString();
         String badge = focusBadge(s);
-        float badgeW = V2.tagWidth(badge);
-        V2.bold(canvas, title, V2.FS, ShopTheme.text(), ix, y + 12.0F, Math.max(20.0F, iw - badgeW - 4.0F),
+        float pillReserve = Math.max(26.0F, V2.width(badge, V2.FS_XS, true) + 14.0F);
+        V2.text(canvas, title, V2.FS_XS, ShopTheme.text3(), ix, y + 14.5F, Math.max(20.0F, iw - pillReserve),
                 Text.Align.LEFT);
-        V2.tag(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(),
-                x + w - pad - badgeW + 3.0F, y + 12.0F);
+        drawPill(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(), x + w - pad, y + 14.5F);
 
-        float row1Y = y + 27.0F;
-        float iconOffset = drawSmallIcon(ctx.items(), s.topIcon(), ix, row1Y);
+        float row1Y = y + 36.0F;
+        float iconOff = drawSquircleIcon(canvas, ctx.items(), s.topIcon(), ix, row1Y, ShopTheme.accent());
         String focusStr = s.focusPoints() + "/" + s.focusMax();
-        float focusW = Math.min(iw * 0.42F, V2.width(focusStr, V2.FS_S, true) + 4.0F);
-        V2.bold(canvas, s.topProfessionLabel(), V2.FS_S, ShopTheme.accent(),
-                ix + iconOffset, row1Y, Math.max(16.0F, iw - iconOffset - focusW - 4.0F), Text.Align.LEFT);
-        V2.bold(canvas, focusStr, V2.FS_S, ShopTheme.text2(),
+        float focusW = Math.min(iw * 0.40F, V2.width(focusStr, V2.FS_XS, true) + 4.0F);
+        V2.bold(canvas, s.topProfessionLabel(), V2.FS, ShopTheme.text(),
+                ix + iconOff, row1Y, Math.max(16.0F, iw - iconOff - focusW - 4.0F), Text.Align.LEFT);
+        V2.bold(canvas, focusStr, V2.FS_XS, ShopTheme.text2(),
                 x + w - pad - focusW, row1Y, focusW, Text.Align.RIGHT);
 
-        V2.bar(canvas, ix, y + 38.0F, iw, s.focusRatio(), ShopTheme.accent());
+        drawCapsuleBar(canvas, ix, y + 53.0F, iw, s.focusRatio(), ShopTheme.accent());
 
-        float row2Y = y + h - 10.0F;
+        float row2Y = y + h - 13.0F;
         String treasuryStr = Component.translatable("gui.module_shop_eco.home_widget.treasury",
                 V2.money(s.treasuryBalance())).getString();
         String healthStr = Component.translatable("gui.module_shop_eco.home_widget.health",
@@ -174,7 +206,7 @@ public final class EcoHomeWidget implements HomeWidget {
         float healthW = Math.min(iw * 0.45F, V2.width(healthStr, V2.FS_XS, false) + 4.0F);
         V2.text(canvas, treasuryStr, V2.FS_XS, ShopTheme.gold(),
                 ix, row2Y, Math.max(16.0F, iw - healthW - 4.0F), Text.Align.LEFT);
-        V2.text(canvas, healthStr, V2.FS_XS, healthColor(s.healthPct()),
+        V2.bold(canvas, healthStr, V2.FS_XS, healthColor(s.healthPct()),
                 x + w - pad - healthW, row2Y, healthW, Text.Align.RIGHT);
     }
 
@@ -187,37 +219,34 @@ public final class EcoHomeWidget implements HomeWidget {
         float ix = x + pad;
         float iw = Math.max(40.0F, w - pad * 2.0F);
 
-        // 顶行：标题 + 状态角标 + 右侧国库景气摘要
         String title = Component.translatable("gui.module_shop_eco.home_widget.title").getString();
         String badge = focusBadge(s);
-        float badgeW = V2.tagWidth(badge);
+        float badgeW = Math.max(24.0F, V2.width(badge, V2.FS_XS, true) + 10.0F);
         String rightMeta = Component.translatable("gui.module_shop_eco.home_widget.treasury_inline",
                 V2.money(s.treasuryBalance()), s.healthPct()).getString();
-        float metaW = Math.min(iw * 0.45F, V2.width(rightMeta, V2.FS_XS, false) + 4.0F);
-        float titleMaxW = Math.max(24.0F, iw - badgeW - metaW - 10.0F);
-        float usedTitleW = V2.bold(canvas, title, V2.FS, ShopTheme.text(), ix, y + 12.0F, titleMaxW, Text.Align.LEFT);
-        V2.tag(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(),
-                ix + Math.min(titleMaxW, usedTitleW) + 5.0F, y + 12.0F);
-        V2.text(canvas, rightMeta, V2.FS_XS, healthColor(s.healthPct()),
-                x + w - pad - metaW, y + 12.0F, metaW, Text.Align.RIGHT);
+        float metaW = Math.min(iw * 0.45F, V2.width(rightMeta, V2.FS_XS, true) + 6.0F);
+        float titleMaxW = Math.max(24.0F, iw - badgeW - metaW - 12.0F);
+        float usedTitleW = V2.text(canvas, title, V2.FS_XS, ShopTheme.text3(), ix, y + 14.5F, titleMaxW, Text.Align.LEFT);
+        drawPill(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(),
+                ix + Math.min(titleMaxW, usedTitleW) + 6.0F + badgeW, y + 14.5F);
+        V2.bold(canvas, rightMeta, V2.FS_XS, healthColor(s.healthPct()),
+                x + w - pad - metaW, y + 14.5F, metaW, Text.Align.RIGHT);
 
-        // 中行：主力职业（带图标）+ 右侧专注点
-        float row1Y = y + 27.0F;
-        float iconOffset = drawSmallIcon(ctx.items(), s.topIcon(), ix, row1Y);
+        float row1Y = y + 36.0F;
+        float iconOff = drawSquircleIcon(canvas, ctx.items(), s.topIcon(), ix, row1Y, ShopTheme.accent());
         String focusStr = Component.translatable("gui.module_shop_eco.home_widget.focus_label",
                 s.focusPoints(), s.focusMax()).getString();
         float focusW = Math.min(iw * 0.46F, V2.width(focusStr, V2.FS_S, true) + 4.0F);
-        V2.bold(canvas, s.topProfessionLabel(), V2.FS_S, ShopTheme.accent(),
-                ix + iconOffset, row1Y, Math.max(20.0F, iw - iconOffset - focusW - 6.0F), Text.Align.LEFT);
-        V2.bold(canvas, focusStr, V2.FS_S, ShopTheme.text2(),
+        V2.bold(canvas, s.topProfessionLabel(), V2.FS_T, ShopTheme.text(),
+                ix + iconOff, row1Y, Math.max(20.0F, iw - iconOff - focusW - 6.0F), Text.Align.LEFT);
+        V2.bold(canvas, focusStr, V2.FS_S, ShopTheme.accent(),
                 x + w - pad - focusW, row1Y, focusW, Text.Align.RIGHT);
 
-        V2.bar(canvas, ix, y + 38.0F, iw, s.focusRatio(), ShopTheme.accent());
+        drawCapsuleBar(canvas, ix, y + 53.0F, iw, s.focusRatio(), ShopTheme.accent());
 
-        // 底行：今日钱箱收支 + 右侧引导
-        float row2Y = y + h - 10.0F;
+        float row2Y = y + h - 13.0F;
         String flowStr = Component.translatable("gui.module_shop_eco.home_widget.today_flow",
-                V2.money(s.treasuryInToday()), V2.money(s.treasuryOutToday())).getString();
+                V2.money(s.treasuryInToday()), formatOut(s.treasuryOutToday())).getString();
         String openHint = Component.translatable("gui.module_shop_eco.home_widget.open_hint").getString();
         float hintW = Math.min(iw * 0.42F, V2.width(openHint, V2.FS_XS, false) + 4.0F);
         V2.text(canvas, flowStr, V2.FS_XS, ShopTheme.gold(),
@@ -236,52 +265,56 @@ public final class EcoHomeWidget implements HomeWidget {
         float iw = Math.max(40.0F, w - pad * 2.0F);
         boolean zh = EcoClientBootstrap.isZhClient();
 
-        // 顶行：标题 + 精销状态角标 + 右侧国库与景气度
+        // 顶行 Eyebrow + 精销状态药丸 + 右侧国库景气
         String title = Component.translatable("gui.module_shop_eco.home_widget.title").getString();
         String badge = focusBadge(s);
-        float badgeW = V2.tagWidth(badge);
+        float badgeW = Math.max(24.0F, V2.width(badge, V2.FS_XS, true) + 10.0F);
         String rightMeta = Component.translatable("gui.module_shop_eco.home_widget.treasury_inline",
                 V2.money(s.treasuryBalance()), s.healthPct()).getString();
-        float metaW = Math.min(iw * 0.48F, V2.width(rightMeta, V2.FS_XS, false) + 4.0F);
-        float titleMaxW = Math.max(24.0F, iw - badgeW - metaW - 10.0F);
-        float usedTitleW = V2.bold(canvas, title, V2.FS, ShopTheme.text(), ix, y + 12.0F, titleMaxW, Text.Align.LEFT);
-        V2.tag(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(),
-                ix + Math.min(titleMaxW, usedTitleW) + 5.0F, y + 12.0F);
-        V2.text(canvas, rightMeta, V2.FS_XS, healthColor(s.healthPct()),
-                x + w - pad - metaW, y + 12.0F, metaW, Text.Align.RIGHT);
+        float metaW = Math.min(iw * 0.48F, V2.width(rightMeta, V2.FS_XS, true) + 6.0F);
+        float titleMaxW = Math.max(24.0F, iw - badgeW - metaW - 12.0F);
+        float usedTitleW = V2.text(canvas, title, V2.FS_XS, ShopTheme.text3(), ix, y + 14.5F, titleMaxW, Text.Align.LEFT);
+        drawPill(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(),
+                ix + Math.min(titleMaxW, usedTitleW) + 6.0F + badgeW, y + 14.5F);
+        V2.bold(canvas, rightMeta, V2.FS_XS, healthColor(s.healthPct()),
+                x + w - pad - metaW, y + 14.5F, metaW, Text.Align.RIGHT);
 
-        // 专注条区域
+        // 专注条主区域
         String focusStr = Component.translatable("gui.module_shop_eco.home_widget.focus_label",
                 s.focusPoints(), s.focusMax()).getString();
-        V2.text(canvas, focusStr, V2.FS_XS, ShopTheme.text2(), ix, y + 24.0F, iw, Text.Align.LEFT);
-        V2.bar(canvas, ix, y + 31.0F, iw, s.focusRatio(), ShopTheme.accent());
+        V2.bold(canvas, focusStr, V2.FS_S, ShopTheme.text(), ix, y + 31.0F, iw, Text.Align.LEFT);
+        drawCapsuleBar(canvas, ix, y + 40.5F, iw, s.focusRatio(), ShopTheme.accent());
 
-        // 分割线 + 前 3 职业进度明细
-        float listTop = y + 40.0F;
-        Draw.hairline(canvas, ix, listTop, iw, Draw.alpha(ShopTheme.borderDim(), 0.75F));
+        // 细分割线 + 前 3 职业精致列表（176px 高空间充裕，每行 29px 舒展排布）
+        float listTop = y + 53.0F;
+        Draw.hairline(canvas, ix, listTop, iw, Draw.alpha(ShopTheme.borderDim(), 0.55F));
 
         List<EcoClientState.ProfessionView> top = s.topProfessions();
-        float rowPitch = 21.0F;
-        if (top.isEmpty()) {
-            V2.text(canvas, "—", V2.FS_S, ShopTheme.text3(), ix, listTop + 31.0F, iw, Text.Align.CENTER);
+        float footLineY = y + h - 24.0F;
+        float listAvail = Math.max(48.0F, footLineY - listTop - 6.0F);
+        int count = Math.min(3, top.size());
+        if (count == 0) {
+            V2.text(canvas, "—", V2.FS_S, ShopTheme.text3(), ix, listTop + listAvail * 0.5F, iw, Text.Align.CENTER);
         } else {
-            for (int i = 0; i < Math.min(3, top.size()); i++) {
+            float rowPitch = listAvail / 3.0F;
+            for (int i = 0; i < count; i++) {
                 EcoClientState.ProfessionView pv = top.get(i);
-                float ry = listTop + 10.5F + i * rowPitch;
-                float iconOff = drawSmallIcon(ctx.items(), pv.icon, ix, ry);
+                float ry = listTop + 3.0F + rowPitch * (i + 0.5F);
+                int rowTint = i == 0 ? ShopTheme.accent() : (i == 1 ? ShopTheme.gold() : ShopTheme.green());
+                float iconOff = drawSquircleIcon(canvas, ctx.items(), pv.icon, ix, ry, rowTint);
                 String nameLv = pv.localizedName(zh) + " Lv." + pv.level;
                 String bonus = String.format(Locale.ROOT, "+%.1f%%", pv.bonusPct);
                 String xpTxt = pv.nextXp > 0L ? (pv.xp + "/" + pv.nextXp) : "MAX";
-                float bonusW = 34.0F;
-                float xpW = 44.0F;
-                float nameW = Math.max(36.0F, iw * 0.36F - iconOff);
+                float bonusW = 36.0F;
+                float xpW = 46.0F;
+                float nameW = Math.max(40.0F, iw * 0.34F - iconOff);
                 float barX = ix + iconOff + nameW + 6.0F;
-                float barW = Math.max(24.0F, iw - iconOff - nameW - xpW - bonusW - 16.0F);
+                float barW = Math.max(24.0F, iw - iconOff - nameW - xpW - bonusW - 18.0F);
                 float xpRatio = pv.nextXp > 0L ? Math.max(0.0F, Math.min(1.0F, pv.xp / (float) pv.nextXp)) : 1.0F;
 
                 V2.bold(canvas, nameLv, V2.FS_S, i == 0 ? ShopTheme.accent() : ShopTheme.text(),
                         ix + iconOff, ry, nameW, Text.Align.LEFT);
-                V2.bar(canvas, barX, ry - 1.5F, barW, xpRatio, i == 0 ? ShopTheme.accent() : ShopTheme.gold());
+                drawCapsuleBar(canvas, barX, ry - 2.25F, barW, xpRatio, rowTint);
                 V2.text(canvas, xpTxt, V2.FS_XS, ShopTheme.text3(),
                         barX + barW + 4.0F, ry, xpW, Text.Align.RIGHT);
                 V2.bold(canvas, bonus, V2.FS_XS, ShopTheme.green(),
@@ -289,28 +322,17 @@ public final class EcoHomeWidget implements HomeWidget {
             }
         }
 
-        // 底行：今日钱箱收支 + 右侧跳转提示
-        float footLineY = y + h - 18.0F;
-        Draw.hairline(canvas, ix, footLineY, iw, Draw.alpha(ShopTheme.borderDim(), 0.75F));
-        float row2Y = y + h - 9.0F;
+        // 底行：今日钱箱收支 + 右侧跳转
+        Draw.hairline(canvas, ix, footLineY, iw, Draw.alpha(ShopTheme.borderDim(), 0.55F));
+        float row2Y = footLineY + (y + h - footLineY) * 0.5F;
         String flowStr = Component.translatable("gui.module_shop_eco.home_widget.today_flow",
-                V2.money(s.treasuryInToday()), V2.money(s.treasuryOutToday())).getString();
+                V2.money(s.treasuryInToday()), formatOut(s.treasuryOutToday())).getString();
         String openHint = Component.translatable("gui.module_shop_eco.home_widget.open_hint").getString();
         float hintW = Math.min(iw * 0.42F, V2.width(openHint, V2.FS_XS, false) + 4.0F);
         V2.text(canvas, flowStr, V2.FS_XS, ShopTheme.gold(),
                 ix, row2Y, Math.max(20.0F, iw - hintW - 6.0F), Text.Align.LEFT);
         V2.text(canvas, openHint, V2.FS_XS, ShopTheme.text3(),
                 x + w - pad - hintW, row2Y, hintW, Text.Align.RIGHT);
-    }
-
-    private static float drawSmallIcon(@org.jetbrains.annotations.Nullable ItemOverlay items,
-                                       @org.jetbrains.annotations.Nullable ItemStack icon,
-                                       float ix, float cy) {
-        if (items != null && icon != null && !icon.isEmpty()) {
-            items.add(icon, ix, cy - 6.0F, 12.0F, false);
-            return 15.0F;
-        }
-        return 0.0F;
     }
 
     private static String focusBadge(Summary s) {

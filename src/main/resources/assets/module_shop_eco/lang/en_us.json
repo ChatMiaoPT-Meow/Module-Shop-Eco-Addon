@@ -137,7 +137,7 @@
   "badge.module_shop_eco.quality_diamond_star": "Diamond Star",
   "gui.module_shop_eco.home_widget.treasury_inline": "Treasury %s · %s%%",
   "gui.module_shop_eco.home_widget.focus_label": "Focus %s / %s",
-  "gui.module_shop_eco.home_widget.today_flow": "Treasury Today +%s / −%s",
+  "gui.module_shop_eco.home_widget.today_flow": "Treasury Today +%s / %s",
   "gui.module_shop_eco.home_widget.open_hint": "Open Professions ›",
   "gui.module_shop_eco.home_widget.act_open": "Open Professions",
   "gui.module_shop_eco.home_widget.act_focus_on": "Enable Focus Selling",
