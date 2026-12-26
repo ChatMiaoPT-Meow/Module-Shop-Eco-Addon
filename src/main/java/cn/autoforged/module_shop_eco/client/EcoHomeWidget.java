@@ -38,7 +38,7 @@ public final class EcoHomeWidget implements HomeWidget {
 
     @Override
     public float preferredHeight(float availableWidth) {
-        return 72.0F;
+        return 68.0F;
     }
 
     @Override
@@ -87,26 +87,26 @@ public final class EcoHomeWidget implements HomeWidget {
 
         int bg = ctx.hovered() ? ShopTheme.rowHover() : ShopTheme.card();
         int border = ctx.hovered() ? ShopTheme.accent() : ShopTheme.borderDim();
-        Draw.fill(canvas, x, y, w, h, 4.5F, bg);
-        Draw.stroke(canvas, x, y, w, h, 4.5F, ctx.hovered() ? 0.9F : 0.6F, border);
+        Draw.fill(canvas, x, y, w, h, 5.0F, bg);
+        Draw.stroke(canvas, x, y, w, h, 5.0F, ctx.hovered() ? 0.95F : 0.75F, border);
 
         Summary s = currentSummary();
-        float pad = 8.0F;
+        float pad = 9.0F;
         float ix = x + pad;
         float iw = Math.max(20.0F, w - pad * 2.0F);
 
-        // 顶部标题行 + 状态角标
+        // 顶部标题行 + 状态角标（统一 68px 卡片基准线：y + 13）
         String title = Component.translatable("gui.module_shop_eco.home_widget.title").getString();
         String badge = Component.translatable(
                 s.focusOn() ? "gui.module_shop_eco.home_widget.focus_on" : "gui.module_shop_eco.home_widget.focus_off")
                 .getString();
         float badgeW = V2.tagWidth(badge);
-        V2.bold(canvas, title, V2.FS, ShopTheme.text(), ix, y + 12.0F, Math.max(20.0F, iw - badgeW - 4.0F),
+        V2.bold(canvas, title, V2.FS, ShopTheme.text(), ix, y + 13.0F, Math.max(20.0F, iw - badgeW - 4.0F),
                 Text.Align.LEFT);
         V2.tag(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(),
-                x + w - pad - badgeW + 3.0F, y + 12.0F);
+                x + w - pad - badgeW + 3.0F, y + 13.0F);
 
-        // 中部行 1：主力职业 + 专注点
+        // 中部行 1：主力职业 + 专注点（统一基线：y + 29）
         float row1Y = y + 29.0F;
         float iconOffset = 0.0F;
         ItemOverlay items = ctx.items();
@@ -121,11 +121,11 @@ public final class EcoHomeWidget implements HomeWidget {
         V2.bold(canvas, focusStr, V2.FS_S, ShopTheme.text2(),
                 x + w - pad - focusW, row1Y, focusW, Text.Align.RIGHT);
 
-        // 专注进度条
-        V2.bar(canvas, ix, y + 42.0F, iw, s.focusRatio(), ShopTheme.accent());
+        // 专注进度条（统一基线：y + 41）
+        V2.bar(canvas, ix, y + 41.0F, iw, s.focusRatio(), ShopTheme.accent());
 
-        // 底部行：官方总钱箱 + 收购景气度
-        float row2Y = y + h - 13.0F;
+        // 底部行：官方总钱箱 + 收购景气度（统一底基线：y + h - 11）
+        float row2Y = y + h - 11.0F;
         String treasuryStr = Component.translatable("gui.module_shop_eco.home_widget.treasury",
                 V2.money(s.treasuryBalance())).getString();
         String healthStr = Component.translatable("gui.module_shop_eco.home_widget.health",
