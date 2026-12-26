@@ -36,6 +36,9 @@ class EcoHomeWidgetAndLangTest {
         EcoHomeWidget widget = new EcoHomeWidget();
         assertTrue(widget.id().matches("[a-z0-9_]{1,48}"), "HomeWidget ID 必须符合规范");
         assertEquals(HomeWidget.Span.HALF, widget.span());
+        assertEquals(java.util.EnumSet.allOf(HomeWidget.Size.class), widget.supportedSizes());
+        assertEquals(HomeWidget.Size.MEDIUM, widget.defaultSize());
+        assertTrue(widget.hostDrawsCardChrome());
         float prefH = widget.preferredHeight(240.0F);
         assertTrue(prefH >= HomeWidgets.MIN_HEIGHT && prefH <= HomeWidgets.MAX_HEIGHT);
 
