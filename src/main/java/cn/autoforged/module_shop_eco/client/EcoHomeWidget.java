@@ -239,19 +239,30 @@ public final class EcoHomeWidget implements HomeWidget {
         float badgeW = Math.max(24.0F, V2.width(badge, V2.FS_XS, cn.autoforged.module_shop.client.ui.AtomUi.MEDIUM) + 10.0F);
         String rightMeta = Component.translatable("gui.module_shop_eco.home_widget.treasury_inline",
                 V2.money(s.treasuryBalance()), s.healthPct()).getString();
-        float metaW = Math.min(iw * 0.44F, V2.width(rightMeta, V2.FS_XS, cn.autoforged.module_shop.client.ui.AtomUi.MEDIUM) + 6.0F);
-        float titleMaxW = Math.max(36.0F, iw - badgeW - metaW - 12.0F);
-        float usedTitleW = drawWidgetHeading(canvas, title, ix, y + 15.0F, titleMaxW);
-        drawPill(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(),
-                ix + Math.min(titleMaxW, usedTitleW) + 6.0F + badgeW, y + 15.0F);
-        V2.medium(canvas, rightMeta, V2.FS_XS, healthColor(s.healthPct()),
-                x + w - pad - metaW, y + 15.0F, metaW, Text.Align.RIGHT);
+        float fullTitleW = 18.5F + V2.width(title, 8.4F, cn.autoforged.module_shop.client.ui.AtomUi.SEMIBOLD);
+        float rawMetaW = V2.width(rightMeta, V2.FS_XS, cn.autoforged.module_shop.client.ui.AtomUi.MEDIUM) + 6.0F;
+        boolean metaInHeader = fullTitleW + badgeW + rawMetaW + 14.0F <= iw;
+
+        if (metaInHeader) {
+            float metaW = Math.min(iw * 0.44F, rawMetaW);
+            float titleMaxW = Math.max(36.0F, iw - badgeW - metaW - 12.0F);
+            float usedTitleW = drawWidgetHeading(canvas, title, ix, y + 15.0F, titleMaxW);
+            drawPill(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(),
+                    ix + Math.min(titleMaxW, usedTitleW) + 6.0F + badgeW, y + 15.0F);
+            V2.medium(canvas, rightMeta, V2.FS_XS, healthColor(s.healthPct()),
+                    x + w - pad - metaW, y + 15.0F, metaW, Text.Align.RIGHT);
+        } else {
+            // Narrow 2-col card (e.g., Personal Bento beside left rail): keep full untruncated title + pill on row 0,
+            // and move treasury/health cleanly into the bottom footer left.
+            drawWidgetHeading(canvas, title, ix, y + 15.0F, Math.max(36.0F, iw - badgeW - 8.0F));
+            drawPill(canvas, badge, s.focusOn() ? ShopTheme.green() : ShopTheme.text3(), x + w - pad, y + 15.0F);
+        }
 
         float row1Y = y + 37.5F;
         float iconOff = drawSquircleIcon(canvas, ctx.items(), s.topIcon(), ix, row1Y, ShopTheme.accent());
         String focusStr = Component.translatable("gui.module_shop_eco.home_widget.focus_label",
                 s.focusPoints(), s.focusMax()).getString();
-        float focusW = Math.min(iw * 0.46F, V2.width(focusStr, V2.FS_S, cn.autoforged.module_shop.client.ui.AtomUi.MEDIUM) + 4.0F);
+        float focusW = Math.min(iw * 0.48F, V2.width(focusStr, V2.FS_S, cn.autoforged.module_shop.client.ui.AtomUi.MEDIUM) + 4.0F);
         V2.semibold(canvas, s.topProfessionLabel(), 7.4F, ShopTheme.text(),
                 ix + iconOff, row1Y, Math.max(20.0F, iw - iconOff - focusW - 6.0F), Text.Align.LEFT);
         V2.medium(canvas, focusStr, V2.FS_S, ShopTheme.accent(),
@@ -260,13 +271,20 @@ public final class EcoHomeWidget implements HomeWidget {
         drawCapsuleBar(canvas, ix, y + 54.0F, iw, s.focusRatio(), ShopTheme.accent());
 
         float row2Y = y + h - 13.0F;
-        String flowStr = Component.translatable("gui.module_shop_eco.home_widget.today_flow",
-                V2.money(s.treasuryInToday()), formatOut(s.treasuryOutToday())).getString();
+        String leftFoot = metaInHeader
+                ? Component.translatable("gui.module_shop_eco.home_widget.today_flow",
+                        V2.money(s.treasuryInToday()), formatOut(s.treasuryOutToday())).getString()
+                : rightMeta;
         String openHint = Component.translatable("gui.module_shop_eco.home_widget.open_hint").getString();
         float hintW = Math.min(iw * 0.42F, V2.width(openHint, V2.FS_XS, false) + 4.0F);
-        V2.text(canvas, flowStr, V2.FS_XS, ShopTheme.text2(),
-                ix, row2Y, Math.max(20.0F, iw - hintW - 6.0F), Text.Align.LEFT);
-        V2.text(canvas, openHint, V2.FS_XS, ShopTheme.text3(),
+        if (metaInHeader) {
+            V2.text(canvas, leftFoot, V2.FS_XS, ShopTheme.text2(),
+                    ix, row2Y, Math.max(20.0F, iw - hintW - 6.0F), Text.Align.LEFT);
+        } else {
+            V2.medium(canvas, leftFoot, V2.FS_XS, healthColor(s.healthPct()),
+                    ix, row2Y, Math.max(20.0F, iw - hintW - 6.0F), Text.Align.LEFT);
+        }
+        V2.text(canvas, openHint, V2.FS_XS, ShopTheme.text2(),
                 x + w - pad - hintW, row2Y, hintW, Text.Align.RIGHT);
     }
 
