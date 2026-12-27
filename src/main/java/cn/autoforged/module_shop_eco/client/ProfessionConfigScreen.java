@@ -4,6 +4,7 @@ import cn.autoforged.module_shop.api.client.ShopTheme;
 import cn.autoforged.module_shop.client.ui.render.Draw;
 import cn.autoforged.module_shop.client.ui.render.SkiaFrame;
 import cn.autoforged.module_shop.client.ui.render.Text;
+import cn.autoforged.module_shop.client.ui.v2.V2;
 import cn.autoforged.module_shop.client.ui.widget.Motion;
 import cn.autoforged.module_shop.client.ui.widget.ScrollController;
 import cn.autoforged.module_shop.client.ui.widget.SkiaTextField;
@@ -22,7 +23,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 管理员「职业专精与专注配置」界面（纯公开 MIT API Skija 玻璃弹窗 + 原版回退）。
+ * 管理员「职业专精与专注配置」界面（Tier 5 WWDC25 液态玻璃独立二级弹窗 + 原版回退）。
  *
  * <p>通过 {@code AdminExtensions} 挂载到商店管理页，也可从职业专精页右上角直接打开。
  */
@@ -30,7 +31,7 @@ public final class ProfessionConfigScreen extends Screen {
     private static final float MAX_W = 440.0F;
     private static final float MAX_H = 266.0F;
     private static final float PAD = 10.0F;
-    private static final float HEADER_H = 22.0F;
+    private static final float HEADER_H = 24.0F;
 
     @Nullable
     private final Screen parent;
@@ -458,7 +459,7 @@ public final class ProfessionConfigScreen extends Screen {
     }
 
     private void paintSkia(Canvas canvas, float mx, float my, float dt) {
-        Draw.fill(canvas, 0, 0, this.width, this.height, 0, 0x6A080A12);
+        Draw.fill(canvas, 0, 0, this.width, this.height, 0, 0x7A080C16);
 
         float w = Math.max(320.0F, Math.min(MAX_W, this.width - 18.0F));
         float h = Math.max(230.0F, Math.min(MAX_H, this.height - 18.0F));
@@ -466,32 +467,34 @@ public final class ProfessionConfigScreen extends Screen {
         float y = Math.round((this.height - h) / 2.0F);
 
         ShopTheme.dialogPanel(canvas, x, y, w, h);
-        Draw.hairline(canvas, x, y + HEADER_H, w, ShopTheme.borderDim());
-        Text.drawLine(canvas, this.title.getString(), ShopTheme.bold(), Text.TITLE, ShopTheme.text(),
-                x + PAD, y + HEADER_H * 0.5F, w - PAD * 2 - 20.0F, Text.Align.LEFT);
+        Draw.hairline(canvas, x + PAD, y + HEADER_H, w - PAD * 2.0F,
+                Draw.alpha(ShopTheme.dark() ? 0x44FFFFFF : ShopTheme.borderDim(), 0.38F));
+        V2.bold(canvas, this.title.getString(), V2.FS_T, ShopTheme.text(),
+                x + PAD, y + HEADER_H * 0.5F, w - PAD * 2.0F - 20.0F, Text.Align.LEFT);
 
         float closeX = x + w - PAD - 6.0F;
         float closeY = y + HEADER_H * 0.5F;
         boolean overClose = mx >= closeX - 6 && mx < closeX + 6 && my >= closeY - 6 && my < closeY + 6;
-        Draw.cross(canvas, closeX, closeY, 3.0F, 1.1F, overClose ? ShopTheme.red() : ShopTheme.text2());
+        Draw.cross(canvas, closeX, closeY, 3.0F, 1.1F,
+                overClose ? ShopTheme.adaptiveAccent(ShopTheme.red()) : ShopTheme.text2());
         hits.add(new Hit(closeX - 6, closeY - 6, 12, 12, this::onClose));
 
         float innerX = x + PAD;
         float innerW = w - PAD * 2.0F;
-        float topY = y + HEADER_H + 5.0F;
+        float topY = y + HEADER_H + 6.0F;
 
         float topCardH = 52.0F;
         drawCard(canvas, innerX, topY, innerW, topCardH);
         paintTopParams(canvas, innerX, topY, innerW, mx, my);
 
-        float footerBtnH = 18.0F;
+        float footerBtnH = V2.CTRL;
         float footerBtnY = y + h - PAD - footerBtnH;
-        float splitTop = topY + topCardH + 6.0F;
+        float splitTop = topY + topCardH + ShopTheme.STAGE_PAD;
         float splitBottom = footerBtnY - 12.0F;
         float splitH = Math.max(82.0F, splitBottom - splitTop);
 
         float leftW = Math.min(220.0F, Math.max(170.0F, innerW * 0.52F));
-        float gap = 8.0F;
+        float gap = ShopTheme.GAP;
         float rightX = innerX + leftW + gap;
         float rightW = innerX + innerW - rightX;
 
@@ -505,28 +508,30 @@ public final class ProfessionConfigScreen extends Screen {
         }
 
         if (!this.errorText.isEmpty()) {
-            Text.drawLine(canvas, this.errorText, ShopTheme.regular(), Text.SMALL, ShopTheme.red(),
+            V2.medium(canvas, this.errorText, V2.FS_S, ShopTheme.adaptiveAccent(ShopTheme.red()),
                     innerX, footerBtnY - 6.5F, innerW, Text.Align.LEFT);
         } else if (!this.statusText.isEmpty()) {
-            Text.drawLine(canvas, this.statusText, ShopTheme.regular(), Text.SMALL, ShopTheme.green(),
+            V2.medium(canvas, this.statusText, V2.FS_S, ShopTheme.adaptiveAccent(ShopTheme.green()),
                     innerX, footerBtnY - 6.5F, innerW, Text.Align.LEFT);
         } else {
-            Text.drawLine(canvas, tr("gui.module_shop_eco.prof_cfg.hint"), ShopTheme.regular(), Text.SMALL,
-                    ShopTheme.text3(), innerX, footerBtnY - 6.5F, innerW, Text.Align.LEFT);
+            V2.text(canvas, tr("gui.module_shop_eco.prof_cfg.hint"), V2.FS_XS,
+                    ShopTheme.text2(), innerX, footerBtnY - 6.5F, innerW, Text.Align.LEFT);
         }
 
-        float saveW = 104.0F;
-        float cancelW = 66.0F;
-        drawBtn(canvas, tr("gui.module_shop_eco.cancel"), innerX + innerW - saveW - 6.0F - cancelW, footerBtnY,
+        String saveLabel = tr("gui.module_shop_eco.prof_cfg.save");
+        String cancelLabel = tr("gui.module_shop_eco.cancel");
+        float saveW = Math.max(88.0F, V2.buttonWidth(saveLabel));
+        float cancelW = Math.max(54.0F, V2.buttonWidth(cancelLabel));
+        drawBtn(canvas, cancelLabel, innerX + innerW - saveW - ShopTheme.CTRL_GAP - cancelW, footerBtnY,
                 cancelW, footerBtnH, false, true, mx, my, this::onClose);
-        drawBtn(canvas, tr("gui.module_shop_eco.prof_cfg.save"), innerX + innerW - saveW, footerBtnY,
+        drawBtn(canvas, saveLabel, innerX + innerW - saveW, footerBtnY,
                 saveW, footerBtnH, true, true, mx, my, this::saveConfig);
     }
 
     private void paintTopParams(Canvas canvas, float x, float y, float w, float mx, float my) {
-        float px = x + 6.0F;
-        float pw = w - 12.0F;
-        float gap = 6.0F;
+        float px = x + ShopTheme.STAGE_PAD;
+        float pw = w - ShopTheme.STAGE_PAD * 2.0F;
+        float gap = ShopTheme.CTRL_GAP;
         float row1Y = y + 4.0F;
         float row2Y = y + 28.0F;
         float colW4 = (pw - gap * 3.0F) / 4.0F;
@@ -544,7 +549,7 @@ public final class ProfessionConfigScreen extends Screen {
     }
 
     private void placeParam(Canvas canvas, String label, SkiaTextField tf, float x, float y, float w) {
-        Text.drawLine(canvas, label, ShopTheme.regular(), 5.0F, ShopTheme.text3(), x, y + 3.5F, w, Text.Align.LEFT);
+        V2.text(canvas, label, 5.0F, ShopTheme.text2(), x, y + 3.5F, w, Text.Align.LEFT);
         if (tf != null) {
             tf.visible(true).bounds(x, y + 7.5F, w, 14.0F);
         }
@@ -552,8 +557,8 @@ public final class ProfessionConfigScreen extends Screen {
 
     private void paintLevelList(Canvas canvas, float x, float y, float w, float h, float mx, float my, float dt) {
         float headH = 14.0F;
-        Text.drawLine(canvas, tr("gui.module_shop_eco.prof_cfg.level_list", this.maxLevel),
-                ShopTheme.regular(), Text.SMALL, ShopTheme.text2(), x, y + 6.5F, w, Text.Align.LEFT);
+        V2.semibold(canvas, tr("gui.module_shop_eco.prof_cfg.level_list", this.maxLevel),
+                V2.FS_S, ShopTheme.text2(), x, y + 6.5F, w, Text.Align.LEFT);
         this.listX = x;
         this.listY = y + headH + 2.0F;
         this.listW = w;
@@ -570,6 +575,9 @@ public final class ProfessionConfigScreen extends Screen {
 
         float rx = listX + padIn + 1.0F;
         float rw = listW - padIn * 2.0F - 10.0F;
+        int accentAdaptive = ShopTheme.adaptiveAccent(ShopTheme.accent());
+        int goldAdaptive = ShopTheme.adaptiveAccent(ShopTheme.gold());
+        int greenAdaptive = ShopTheme.adaptiveAccent(ShopTheme.green());
 
         int saved = canvas.save();
         Draw.clip(canvas, listX + 2.0F, listY + 2.0F, listW - 4.0F, listH - 4.0F);
@@ -583,25 +591,30 @@ public final class ProfessionConfigScreen extends Screen {
                 boolean sel = lv == this.selectedLevel;
                 boolean hover = mx >= rx && mx < rx + rw && my >= Math.max(ry, listY + 2.0F)
                         && my < Math.min(ry + rowH, listY + listH - 2.0F);
-                int bg = sel ? Draw.alpha(ShopTheme.accent(), 0.20F)
-                        : (hover ? ShopTheme.rowHover() : ShopTheme.card());
-                int border = sel ? ShopTheme.accent() : ShopTheme.borderDim();
-                Draw.fill(canvas, rx, ry, rw, rowH, 2.5F, bg);
-                Draw.stroke(canvas, rx, ry, rw, rowH, 2.5F, sel ? 1.0F : 0.6F, border);
+                int bg = sel
+                        ? Draw.alpha(ShopTheme.accent(), ShopTheme.dark() ? 0.24F : 0.14F)
+                        : (hover ? (ShopTheme.dark() ? 0x22FFFFFF : 0x62FFFFFF)
+                                : (ShopTheme.dark() ? 0x10FFFFFF : 0x38FFFFFF));
+                int border = sel ? accentAdaptive : Draw.alpha(ShopTheme.borderDim(), 0.42F);
+                Draw.fill(canvas, rx, ry, rw, rowH, 4.5F, bg);
+                Draw.stroke(canvas, rx, ry, rw, rowH, 4.5F, sel ? 0.85F : 0.5F, border);
 
                 float cy = ry + rowH * 0.5F;
-                Text.drawLine(canvas, "Lv." + lv, sel ? ShopTheme.bold() : ShopTheme.regular(), Text.SMALL,
-                        sel ? ShopTheme.accent() : ShopTheme.text(), rx + 5.0F, cy, 34.0F, Text.Align.LEFT);
+                if (sel) {
+                    V2.semibold(canvas, "Lv." + lv, V2.FS_S, accentAdaptive, rx + 5.0F, cy, 34.0F, Text.Align.LEFT);
+                } else {
+                    V2.medium(canvas, "Lv." + lv, V2.FS_S, ShopTheme.text(), rx + 5.0F, cy, 34.0F, Text.Align.LEFT);
+                }
 
                 String xpText = lv >= this.maxLevel
                         ? tr("gui.module_shop_eco.prof_cfg.max_tag")
                         : tr("gui.module_shop_eco.prof_cfg.xp_col", this.levelXp.get(lv - 1));
-                Text.drawLine(canvas, xpText, ShopTheme.regular(), 5.5F,
-                        lv >= this.maxLevel ? ShopTheme.gold() : ShopTheme.text2(),
+                V2.text(canvas, xpText, V2.FS_XS,
+                        lv >= this.maxLevel ? goldAdaptive : ShopTheme.text2(),
                         rx + 42.0F, cy, Math.max(30.0F, rw - 92.0F), Text.Align.LEFT);
 
                 String bonusText = String.format(Locale.ROOT, "+%.1f%%", this.levelBonusPct.get(lv - 1));
-                Text.drawLine(canvas, bonusText, ShopTheme.bold(), Text.SMALL, ShopTheme.green(),
+                V2.medium(canvas, bonusText, V2.FS_S, greenAdaptive,
                         rx + rw - 48.0F, cy, 43.0F, Text.Align.RIGHT);
 
                 float hitTop = Math.max(ry, listY + 2.0F);
@@ -618,84 +631,71 @@ public final class ProfessionConfigScreen extends Screen {
 
     private void paintLevelEditor(Canvas canvas, float x, float y, float w, float h, float mx, float my) {
         float headH = 14.0F;
-        Text.drawLine(canvas, tr("gui.module_shop_eco.prof_cfg.editor_title", this.selectedLevel),
-                ShopTheme.bold(), Text.SMALL, ShopTheme.gold(), x, y + 6.5F, w, Text.Align.LEFT);
+        V2.semibold(canvas, tr("gui.module_shop_eco.prof_cfg.editor_title", this.selectedLevel),
+                V2.FS_S, ShopTheme.adaptiveAccent(ShopTheme.gold()), x, y + 6.5F, w, Text.Align.LEFT);
         float boxY = y + headH + 2.0F;
         float boxH = Math.max(40.0F, h - headH - 2.0F);
         drawCard(canvas, x, boxY, w, boxH);
 
         float ix = x + 8.0F;
         float iw = Math.max(40.0F, w - 16.0F);
-        float cy = boxY + 10.0F;
+        float cy = boxY + 9.0F;
 
         boolean isMax = this.selectedLevel >= this.maxLevel;
         String xpLabel = isMax
                 ? tr("gui.module_shop_eco.prof_cfg.xp_max_label")
                 : tr("gui.module_shop_eco.prof_cfg.xp_label", this.selectedLevel, this.selectedLevel + 1);
-        Text.drawLine(canvas, xpLabel, ShopTheme.regular(), Text.SMALL,
-                isMax ? ShopTheme.text3() : ShopTheme.text2(), ix, cy + 4.0F, iw, Text.Align.LEFT);
+        V2.text(canvas, xpLabel, V2.FS_S, isMax ? ShopTheme.text3() : ShopTheme.text2(),
+                ix, cy + 4.0F, iw, Text.Align.LEFT);
         cy += 10.0F;
         if (this.selXpField != null) {
-            this.selXpField.visible(true).bounds(ix, cy, iw, 16.0F);
+            this.selXpField.visible(true).bounds(ix, cy, iw, V2.CTRL);
         }
-        cy += 24.0F;
+        cy += V2.CTRL + 7.0F;
 
         String bonusLabel = tr("gui.module_shop_eco.prof_cfg.bonus_label", this.selectedLevel);
-        Text.drawLine(canvas, bonusLabel, ShopTheme.regular(), Text.SMALL, ShopTheme.text2(),
+        V2.text(canvas, bonusLabel, V2.FS_S, ShopTheme.text2(),
                 ix, cy + 4.0F, iw, Text.Align.LEFT);
         cy += 10.0F;
         if (this.selBonusField != null) {
-            this.selBonusField.visible(true).bounds(ix, cy, iw, 16.0F);
+            this.selBonusField.visible(true).bounds(ix, cy, iw, V2.CTRL);
         }
-        cy += 24.0F;
+        cy += V2.CTRL + 6.0F;
 
         double progress = (this.selectedLevel - 1) / (double) Math.max(1, this.maxLevel - 1);
         double focusCost = Math.max(0.5D, this.baseFocusCost) / (1.0D + 2.97D * progress);
         double bonusPct = this.levelBonusPct.get(this.selectedLevel - 1);
-        Text.drawLine(canvas, tr("gui.module_shop_eco.prof_cfg.preview",
+        V2.text(canvas, tr("gui.module_shop_eco.prof_cfg.preview",
                         String.format(Locale.ROOT, "%.2f", bonusPct),
                         String.format(Locale.ROOT, "%.1f", focusCost)),
-                ShopTheme.regular(), Text.SMALL, ShopTheme.text3(), ix, cy + 4.0F, iw, Text.Align.LEFT);
-        cy += 14.0F;
+                V2.FS_XS, ShopTheme.text2(), ix, cy + 4.0F, iw, Text.Align.LEFT);
+        cy += 12.0F;
 
-        float navW = (iw - 6.0F) * 0.5F;
-        drawBtn(canvas, tr("gui.module_shop_eco.prof_cfg.prev_lv"), ix, cy, navW, 15.0F, false,
+        float navW = (iw - ShopTheme.CTRL_GAP) * 0.5F;
+        drawBtn(canvas, tr("gui.module_shop_eco.prof_cfg.prev_lv"), ix, cy, navW, V2.CTRL, false,
                 this.selectedLevel > 1, mx, my, () -> selectLevel(this.selectedLevel - 1));
-        drawBtn(canvas, tr("gui.module_shop_eco.prof_cfg.next_lv"), ix + navW + 6.0F, cy, navW, 15.0F, false,
+        drawBtn(canvas, tr("gui.module_shop_eco.prof_cfg.next_lv"), ix + navW + ShopTheme.CTRL_GAP, cy, navW, V2.CTRL, false,
                 this.selectedLevel < this.maxLevel, mx, my, () -> selectLevel(this.selectedLevel + 1));
-        cy += 19.0F;
+        cy += V2.CTRL + ShopTheme.CTRL_GAP;
 
-        if (cy + 16.0F <= boxY + boxH - 4.0F) {
-            drawBtn(canvas, tr("gui.module_shop_eco.prof_cfg.fill_linear"), ix, cy, iw, 16.0F, false,
+        if (cy + V2.CTRL <= boxY + boxH - 4.0F) {
+            drawBtn(canvas, tr("gui.module_shop_eco.prof_cfg.fill_linear"), ix, cy, iw, V2.CTRL, false,
                     this.selectedLevel < this.maxLevel, mx, my, this::fillBonusLinearFromSelected);
         }
     }
 
     private void drawCard(Canvas canvas, float x, float y, float w, float h) {
-        Draw.fill(canvas, x, y, w, h, 4.0F, ShopTheme.card());
-        Draw.stroke(canvas, x, y, w, h, 4.0F, 0.6F, ShopTheme.borderDim());
+        ShopTheme.stageCard(canvas, x, y, w, h, ShopTheme.STAGE_CARD_R, 0.0F);
     }
 
     private void drawBtn(Canvas canvas, String label, float x, float y, float w, float h,
                          boolean primary, boolean enabled, float mx, float my, Runnable action) {
         boolean hover = enabled && mx >= x && mx < x + w && my >= y && my < y + h;
-        if (!enabled) {
-            Draw.stroke(canvas, x, y, w, h, 3.5F, 0.6F, ShopTheme.borderDim());
-            Text.drawLine(canvas, label, ShopTheme.regular(), Text.SMALL, ShopTheme.text3(),
-                    x, y + h * 0.5F, w, Text.Align.CENTER);
-            return;
+        V2.Btn kind = !enabled ? V2.Btn.DISABLED : (primary ? V2.Btn.PRIMARY : V2.Btn.NORMAL);
+        V2.button(canvas, label, kind, x, y, w, h, hover ? 1.0F : 0.0F);
+        if (enabled) {
+            hits.add(new Hit(x, y, w, h, action));
         }
-        if (primary) {
-            ShopTheme.accentFill(canvas, x, y, w, h, 3.5F);
-            Text.drawLine(canvas, label, ShopTheme.bold(), Text.SMALL, 0xFFFFFFFF,
-                    x, y + h * 0.5F, w, Text.Align.CENTER);
-        } else {
-            Draw.fill(canvas, x, y, w, h, 3.5F, hover ? ShopTheme.grayButtonHover() : ShopTheme.grayButton());
-            Draw.stroke(canvas, x, y, w, h, 3.5F, 0.6F, hover ? ShopTheme.accent() : ShopTheme.borderDim());
-            Text.drawLine(canvas, label, ShopTheme.bold(), Text.SMALL, ShopTheme.text(),
-                    x, y + h * 0.5F, w, Text.Align.CENTER);
-        }
-        hits.add(new Hit(x, y, w, h, action));
     }
 
     @Override
