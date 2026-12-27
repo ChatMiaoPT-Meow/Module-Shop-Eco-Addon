@@ -53,7 +53,7 @@ public final class ProfessionFallbackScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
-        renderTransparentBackground(g);
+        renderBackground(g);
         int pw = Math.min(340, this.width - 24);
         int ph = Math.min(220, this.height - 24);
         int left = (this.width - pw) / 2;

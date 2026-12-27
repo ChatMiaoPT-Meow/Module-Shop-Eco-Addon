@@ -10,6 +10,7 @@ import cn.autoforged.module_shop.client.ui.widget.ScrollController;
 import cn.autoforged.module_shop.client.ui.widget.SkiaTextField;
 import cn.autoforged.module_shop_eco.eco.profession.ProfessionConfig;
 import cn.autoforged.module_shop_eco.network.EcoActionPayload;
+import cn.autoforged.module_shop_eco.network.EcoNetwork;
 import io.github.humbleui.skija.Canvas;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +20,6 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -421,7 +421,7 @@ public final class ProfessionConfigScreen extends Screen {
                 bonusBps
         );
         if (this.minecraft != null && this.minecraft.getConnection() != null) {
-            PacketDistributor.sendToServer(payload);
+            EcoNetwork.sendToServer(payload);
         }
         onClose();
     }
@@ -429,7 +429,7 @@ public final class ProfessionConfigScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mx, int my, float partialTick) {
         if (!ShopTheme.atomLibAvailable()) {
-            renderTransparentBackground(graphics);
+            renderBackground(graphics);
             int pw = 248;
             int ph = 200;
             int left = (this.width - pw) / 2;
@@ -451,7 +451,7 @@ public final class ProfessionConfigScreen extends Screen {
         if (this.parent != null) {
             this.parent.render(graphics, -10000, -10000, partialTick);
         } else {
-            renderTransparentBackground(graphics);
+            renderBackground(graphics);
         }
         float dt = clock.tick();
         hits.clear();
@@ -752,11 +752,11 @@ public final class ProfessionConfigScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double mx, double my, double scrollY) {
         if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
             listScroll.wheel(scrollY * 1.25D);
             return true;
         }
-        return super.mouseScrolled(mx, my, scrollX, scrollY);
+        return super.mouseScrolled(mx, my, scrollY);
     }
 }

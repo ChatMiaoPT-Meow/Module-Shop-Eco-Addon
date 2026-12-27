@@ -21,10 +21,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.fml.loading.LoadingModList;
+import net.minecraftforge.fml.loading.LoadingModList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -43,11 +45,20 @@ class EcoClearingAndQuoteHooksTest {
 
     @BeforeAll
     static void bootstrapMinecraft() {
-        if (LoadingModList.get() == null) {
-            LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+        try {
+            if (LoadingModList.get() == null) {
+                LoadingModList.of(List.of(), List.of(), null);
+            }
+        } catch (Throwable ignored) {
         }
         SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
+        try {
+            Bootstrap.bootStrap();
+        } catch (ExceptionInInitializerError e) {
+            if (!BuiltInRegistries.ITEM.containsKey(new ResourceLocation("minecraft", "wheat"))) {
+                throw e;
+            }
+        }
     }
 
     @AfterEach

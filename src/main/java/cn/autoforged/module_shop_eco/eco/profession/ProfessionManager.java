@@ -12,7 +12,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -34,7 +33,7 @@ import net.minecraft.world.item.PotionItem;
 import net.minecraft.world.item.ShearsItem;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.TieredItem;
-import net.neoforged.neoforge.common.NeoForge;
+import net.minecraftforge.common.MinecraftForge;
 
 /**
  * 八大职业核心服务：产出物归属识别、专注点恢复与结算、冷门紧缺倍率核算、经验发放与升级通知。
@@ -241,8 +240,8 @@ public final class ProfessionManager {
         }
 
         // 第 5 优先级：通用熟食兜底
-        FoodProperties food = stack.get(DataComponents.FOOD);
-        if (food != null && food.nutrition() >= 5 && active.containsKey(ProfessionConfig.COOKING)) {
+        FoodProperties food = stack.isEdible() ? stack.getFoodProperties(null) : null;
+        if (food != null && food.getNutrition() >= 5 && active.containsKey(ProfessionConfig.COOKING)) {
             return ProfessionConfig.COOKING;
         }
         return "";
@@ -299,12 +298,17 @@ public final class ProfessionManager {
                 || path.equals("boarkchop") || path.equals("blackberry") || path.equals("blueberry")) {
             return true;
         }
-        return stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "crops")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "seeds")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "fruit")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "fruits")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "raw_meats")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "eggs")));
+        return stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("forge", "crops")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("forge", "seeds")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("forge", "fruits")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("forge", "raw_meats")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("forge", "eggs")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("c", "crops")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("c", "seeds")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("c", "fruit")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("c", "fruits")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("c", "raw_meats")))
+                || stack.is(TagKey.create(Registries.ITEM, new ResourceLocation("c", "eggs")));
     }
 
     /**
@@ -446,7 +450,7 @@ public final class ProfessionManager {
         ProfessionLevelUpEvent ev = new ProfessionLevelUpEvent(playerId, professionId, oldLv, newLv);
         ApiEvents.post(ev);
         try {
-            NeoForge.EVENT_BUS.post(ev);
+            MinecraftForge.EVENT_BUS.post(ev);
         } catch (Throwable ignored) {
         }
     }

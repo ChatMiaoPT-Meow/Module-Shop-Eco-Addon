@@ -1,27 +1,50 @@
 plugins {
-    id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.144'
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '6.0.24'
 }
 
-version = mod_version
-group = 'cn.autoforged.module_shop_eco'
-base { archivesName = 'module_shop_eco' }
+version = "${mod_version}-forge-${minecraft_version}"
+group = mod_group_id
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+base {
+    archivesName = mod_id
+}
 
-neoForge {
-    version = project.neo_version
-    parchment {
-        mappingsVersion = project.parchment_mappings_version
-        minecraftVersion = project.parchment_minecraft_version
-    }
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
+
     runs {
-        client { client() }
-        server { server(); programArgument '--nogui' }
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+        client {
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+        server {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            args '--nogui'
+        }
     }
-    mods {
-        "${mod_id}" { sourceSet sourceSets.main }
+}
+
+repositories {
+    mavenLocal()
+    maven {
+        name = 'MinecraftForge'
+        url = 'https://maven.minecraftforge.net/'
     }
+    flatDir { dirs 'libs' }
 }
 
 def shopVersion = project.module_shop_version.toString()
@@ -29,85 +52,123 @@ def pick = { String key, String fallback -> (project.findProperty(key) ?: fallba
 def shopRootProp = project.findProperty('module_shop_root')
 def shopLibs = shopRootProp ? new File(file(shopRootProp.toString()), 'build/libs') : file('libs')
 def shopApiJar = pick('module_shop_api_jar', new File(shopLibs, "module_shop-${shopVersion}-api.jar").path)
-def shopJar = pick('module_shop_jar', new File(shopLibs, "Module-Shop-${shopVersion}-for-NeoForge-${minecraft_version}.jar").path)
+
+def atomlibJar = layout.projectDirectory.file("libs/atomlib-1.20.1-forge-${atomlib_version}.jar")
+def atomlibSha256 = project.property('atomlib_jar_sha256').toString()
+def skijaJar = layout.buildDirectory.file('atomlib-compile/skija-shared-0.143.18.jar')
+def skijaTypesJar = layout.buildDirectory.file('atomlib-compile/types-0.2.0.jar')
+
+def verifyAtomLibPin = tasks.register('verifyAtomLibPin') {
+    inputs.file(atomlibJar)
+    inputs.property('sha256', atomlibSha256)
+    def stamp = layout.buildDirectory.file('atomlib-compile/atomlib.sha256')
+    outputs.file(stamp)
+    doLast {
+        def source = inputs.files.singleFile
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        source.withInputStream { stream ->
+            byte[] buffer = new byte[8192]
+            int read
+            while ((read = stream.read(buffer)) > 0) {
+                digest.update(buffer, 0, read)
+            }
+        }
+        def actual = digest.digest().collect { String.format('%02x', it & 0xff) }.join('')
+        if (actual != atomlibSha256) {
+            throw new GradleException("AtomLib pin mismatch: expected ${atomlibSha256} but was ${actual}")
+        }
+        def out = stamp.get().asFile
+        out.parentFile.mkdirs()
+        out.text = actual + '\n'
+    }
+}
+
+def extractAtomSkija = tasks.register('extractAtomSkija') {
+    dependsOn verifyAtomLibPin
+    inputs.file(atomlibJar)
+    def nested = ['skija-shared-0.143.18.jar': skijaJar, 'types-0.2.0.jar': skijaTypesJar]
+    outputs.files(nested.values())
+    doLast {
+        def source = inputs.files.singleFile
+        new java.util.zip.ZipFile(source).withCloseable { zip ->
+            nested.each { name, target ->
+                def dest = target.get().asFile
+                dest.parentFile.mkdirs()
+                def entry = zip.getEntry('META-INF/jarjar/' + name)
+                if (entry == null) {
+                    throw new GradleException('Pinned AtomLib jar is missing META-INF/jarjar/' + name)
+                }
+                zip.getInputStream(entry).withCloseable { input ->
+                    dest.withOutputStream { output -> output << input }
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    // AtomLib 0.4.0 (1.20.1-forge), only exposed to javac & dev runtime (not bundled)
+    implementation fg.deobf("local:atomlib-1.20.1-forge:${atomlib_version}")
+    compileOnly files(skijaJar, skijaTypesJar)
+
+    // Module-Shop 2.1.0+ public MIT API only (official mappings, never bundled)
+    compileOnly files(shopApiJar)
+
+    // JUnit 5 tests
+    testImplementation files(shopApiJar, skijaJar, skijaTypesJar)
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
 
 tasks.named('compileJava').configure {
+    dependsOn verifyAtomLibPin, extractAtomSkija
     def apiJar = shopApiJar
     doFirst {
         if (!new File(apiJar).isFile()) {
-            throw new GradleException("找不到模块商店公共 API jar：${apiJar}\n" +
-                    "请先在主仓执行 ./gradlew apiJar，或将 module_shop-${shopVersion}-api.jar 放入 libs/ 目录。")
+            throw new GradleException("Missing Module-Shop public API jar: ${apiJar}")
         }
     }
 }
 
-configurations {
-    localRuntime
-    runtimeClasspath.extendsFrom localRuntime
+tasks.named('compileTestJava').configure {
+    dependsOn extractAtomSkija
 }
 
-apply from: 'gradle/atomlib.gradle'
-
-dependencies {
-    compileOnly files(shopApiJar)
-    testImplementation files(shopApiJar)
-    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
-    testCompileOnly files(sourceSets.main.compileClasspath)
-    if (new File(shopJar).isFile()) {
-        localRuntime files(shopJar)
-    }
+tasks.withType(ProcessResources).configureEach {
+    filteringCharset = 'UTF-8'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
-def nonAsciiProjectPath = !projectDir.path.chars().allMatch { it < 128 }
-if (nonAsciiProjectPath) {
-    def asciiSafeRoot = new File(System.getProperty('java.io.tmpdir'), 'ms-eco-1211-junit-safe')
-    def syncMainForTest = tasks.register('syncMainClassesForTest', Sync) {
-        dependsOn 'classes'
-        from sourceSets.main.output.classesDirs
-        from sourceSets.main.output.resourcesDir
-        into new File(asciiSafeRoot, 'main-classes')
+tasks.named('processResources', ProcessResources).configure {
+    var replaceProperties = [
+            minecraft_version        : minecraft_version,
+            minecraft_version_range  : minecraft_version_range,
+            forge_version            : forge_version,
+            forge_version_range      : forge_version_range,
+            loader_version_range     : loader_version_range,
+            mod_id                   : mod_id,
+            mod_name                 : mod_name,
+            mod_license              : mod_license,
+            mod_version              : mod_version,
+            mod_authors              : mod_authors,
+            module_shop_version_range: module_shop_version_range,
+            atomlib_version_range    : atomlib_version_range
+    ]
+    inputs.properties replaceProperties
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties + [project: project]
     }
-    def syncTestClasses = tasks.register('syncTestClassesForTest', Sync) {
-        from sourceSets.test.output.classesDirs
-        into new File(asciiSafeRoot, 'test-classes')
-    }
-    def syncApiAndMcJars = tasks.register('syncDepsForTest', Sync) {
-        from(layout.buildDirectory.dir('moddev/artifacts')) {
-            include "neoforge-${project.neo_version}-merged.jar",
-                    "neoforge-${project.neo_version}.jar",
-                    "neoforge-${project.neo_version}-client-extra-aka-minecraft-resources.jar"
-        }
-        from(files(shopApiJar))
-        dependsOn 'createMinecraftArtifacts'
-        into new File(asciiSafeRoot, 'jars')
-    }
-    def asciiRuntimeDeps = (sourceSets.test.runtimeClasspath + sourceSets.main.runtimeClasspath).filter { File f ->
-        f.isFile() && f.path.chars().allMatch { it < 128 }
-    }
-    tasks.named('test', Test).configure {
-        dependsOn syncMainForTest, syncTestClasses, syncApiAndMcJars
-        testClassesDirs = files(new File(asciiSafeRoot, 'test-classes'))
-        classpath = files(
-                new File(asciiSafeRoot, 'test-classes'),
-                new File(asciiSafeRoot, 'main-classes'),
-                asciiRuntimeDeps,
-                fileTree(new File(asciiSafeRoot, 'jars'))
-        )
-    }
-} else {
-    tasks.named('test', Test).configure {
-        classpath += sourceSets.main.runtimeClasspath
-    }
-}
-
-tasks.named('test', Test).configure {
-    useJUnitPlatform()
-    testLogging { events 'passed', 'failed', 'skipped' }
 }
 
 tasks.named('jar', Jar).configure {
-    archiveFileName = "Module-Shop-Eco-${mod_version}-for-NeoForge-${minecraft_version}.jar"
+    archiveFileName = "Module-Shop-Eco-${mod_version}-for-Forge-${minecraft_version}.jar"
     from(rootProject.file('LICENSE')) {
         into 'META-INF'
     }
@@ -115,7 +176,22 @@ tasks.named('jar', Jar).configure {
         into 'META-INF'
         rename { 'LICENSE-MODULE-SHOP-ECO' }
     }
+    manifest {
+        attributes([
+                'Specification-Title'   : mod_id,
+                'Specification-Vendor'  : mod_authors,
+                'Specification-Version' : '1',
+                'Implementation-Title'  : project.name,
+                'Implementation-Version': project.jar.archiveVersion,
+                'Implementation-Vendor' : mod_authors
+        ])
+    }
+    finalizedBy 'reobfJar'
 }
 
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-tasks.withType(ProcessResources).configureEach { filteringCharset = 'UTF-8' }
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    testLogging {
+        events "passed", "failed", "skipped"
+    }
+}

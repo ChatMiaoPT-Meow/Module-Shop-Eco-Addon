@@ -2,6 +2,7 @@ package cn.autoforged.module_shop_eco.network;
 
 import cn.autoforged.module_shop.api.ModuleShopApi;
 import cn.autoforged.module_shop_eco.EcoConfig;
+import cn.autoforged.module_shop_eco.EcoMod;
 import cn.autoforged.module_shop_eco.client.EcoClientState;
 import cn.autoforged.module_shop_eco.data.BlackMarketBucket;
 import cn.autoforged.module_shop_eco.data.EcoSavedData;
@@ -18,38 +19,74 @@ import java.util.Objects;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.network.simple.SimpleChannel;
 
 /**
- * Module-Shop: Eco 独立网络层（与主模组完全解耦）。
+ * Module-Shop: Eco 独立网络层（Forge 1.20.1 SimpleChannel，与主模组完全解耦）。
  */
 public final class EcoNetwork {
     private static final Gson JSON = new Gson();
+    private static final String PROTOCOL = "1";
+    private static final int SNAPSHOT_LIMIT = 262_144;
+    private static final int ACTION_LIMIT = 65_536;
+
+    public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
+            .named(new ResourceLocation(EcoMod.MODID, "main"))
+            .networkProtocolVersion(() -> PROTOCOL)
+            .clientAcceptedVersions(PROTOCOL::equals)
+            .serverAcceptedVersions(PROTOCOL::equals)
+            .simpleChannel();
+
+    private static volatile boolean registered;
 
     private EcoNetwork() {
     }
 
-    private static <T> StreamCodec<FriendlyByteBuf, T> jsonCodec(Class<T> cls, int limit) {
-        return StreamCodec.of(
-                (buf, val) -> buf.writeUtf(JSON.toJson(val), limit),
-                buf -> Objects.requireNonNull(JSON.fromJson(buf.readUtf(limit), cls))
+    public static synchronized void register() {
+        if (registered) {
+            return;
+        }
+        registered = true;
+        int id = 0;
+        CHANNEL.registerMessage(
+                id++,
+                EcoSnapshotPayload.class,
+                (msg, buf) -> buf.writeUtf(JSON.toJson(msg), SNAPSHOT_LIMIT),
+                buf -> Objects.requireNonNull(JSON.fromJson(buf.readUtf(SNAPSHOT_LIMIT), EcoSnapshotPayload.class)),
+                (payload, ctxSupplier) -> {
+                    var ctx = ctxSupplier.get();
+                    ctx.setPacketHandled(true);
+                    ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                            () -> () -> EcoClientState.applySnapshot(payload)));
+                }
+        );
+        CHANNEL.registerMessage(
+                id++,
+                EcoActionPayload.class,
+                (msg, buf) -> buf.writeUtf(JSON.toJson(msg), ACTION_LIMIT),
+                buf -> Objects.requireNonNull(JSON.fromJson(buf.readUtf(ACTION_LIMIT), EcoActionPayload.class)),
+                (payload, ctxSupplier) -> {
+                    var ctx = ctxSupplier.get();
+                    ctx.setPacketHandled(true);
+                    ServerPlayer sp = ctx.getSender();
+                    if (sp != null) {
+                        ctx.enqueueWork(() -> handleAction(sp, payload));
+                    }
+                }
         );
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        var r = event.registrar("1");
-        r.playToClient(EcoSnapshotPayload.TYPE, jsonCodec(EcoSnapshotPayload.class, 262_144),
-                (payload, ctx) -> ctx.enqueueWork(() -> EcoClientState.applySnapshot(payload)));
-        r.playToServer(EcoActionPayload.TYPE, jsonCodec(EcoActionPayload.class, 65_536),
-                (payload, ctx) -> ctx.enqueueWork(() -> {
-                    if (ctx.player() instanceof ServerPlayer sp) {
-                        handleAction(sp, payload);
-                    }
-                }));
+    public static void sendToServer(EcoActionPayload payload) {
+        if (payload != null) {
+            CHANNEL.sendToServer(payload);
+        }
     }
 
     public static void syncPlayer(ServerPlayer player) {
@@ -57,7 +94,7 @@ public final class EcoNetwork {
             return;
         }
         EcoSnapshotPayload snapshot = buildSnapshot(player);
-        PacketDistributor.sendToPlayer(player, snapshot);
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), snapshot);
     }
 
     public static void syncAll(MinecraftServer server) {

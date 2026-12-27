@@ -4,7 +4,6 @@ import cn.autoforged.module_shop_eco.EcoConfig;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -39,7 +38,8 @@ public final class EcoSavedData extends SavedData {
 
     public static EcoSavedData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
-                new Factory<>(EcoSavedData::new, EcoSavedData::load),
+                EcoSavedData::load,
+                EcoSavedData::new,
                 DATA_NAME
         );
     }
@@ -78,7 +78,7 @@ public final class EcoSavedData extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
         tag.putInt("schemaVersion", SCHEMA_VERSION);
         tag.put("treasury", treasury.save());
 
@@ -115,7 +115,7 @@ public final class EcoSavedData extends SavedData {
         return tag;
     }
 
-    public static EcoSavedData load(CompoundTag tag, HolderLookup.Provider registries) {
+    public static EcoSavedData load(CompoundTag tag) {
         EcoSavedData data = new EcoSavedData();
         if (tag == null || tag.isEmpty()) {
             return data;

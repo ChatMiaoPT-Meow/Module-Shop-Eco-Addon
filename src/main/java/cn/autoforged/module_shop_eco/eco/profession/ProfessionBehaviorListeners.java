@@ -15,7 +15,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -54,9 +53,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.PotionItem;
 import net.minecraft.world.item.ShearsItem;
-import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.alchemy.Potions;
-import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BambooSaplingBlock;
 import net.minecraft.world.level.block.BambooStalkBlock;
@@ -84,33 +83,32 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.Event;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.PlayLevelSoundEvent;
-import net.neoforged.neoforge.event.brewing.PlayerBrewedPotionEvent;
-import net.neoforged.neoforge.event.brewing.PotionBrewEvent;
-import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
-import net.neoforged.neoforge.event.entity.living.BabyEntitySpawnEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.entity.player.ItemFishedEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerXpEvent;
-import net.neoforged.neoforge.event.level.BlockDropsEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.PlayLevelSoundEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.brewing.PlayerBrewedPotionEvent;
+import net.minecraftforge.event.brewing.PotionBrewEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.player.ItemFishedEvent;
+import net.minecraftforge.event.entity.player.PlayerContainerEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.entity.player.PlayerXpEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.eventbus.api.Event;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.common.Mod;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 八大职业真人行为检测与防刷过滤监听器（纯 NeoForge 服务端事件，100% 软联动，零第三方模组编译期依赖）。
+ * 八大职业真人行为检测与防刷过滤监听器（纯 Forge 1.20.1 服务端事件，100% 软联动，零第三方模组编译期依赖）。
  */
-@EventBusSubscriber(modid = EcoMod.MODID)
+@Mod.EventBusSubscriber(modid = EcoMod.MODID)
 public final class ProfessionBehaviorListeners {
     private static final Logger LOG = LoggerFactory.getLogger("module_shop_eco/listeners");
     private static final String FRESH_BREW_MARKER = "ms_eco_fresh_brew";
@@ -119,6 +117,7 @@ public final class ProfessionBehaviorListeners {
     private static long lastCombatCleanupMinute = -1L;
 
     private static final Map<UUID, Long> MILK_COOLDOWN = new ConcurrentHashMap<>();
+    private static final List<PendingBreakDropCheck> PENDING_BREAK_DROPS = new ArrayList<>();
     private static final List<PendingRightClickCheck> PENDING_RIGHT_CLICKS = new ArrayList<>();
 
     private static final Map<UUID, TrackedMenuSession> OPEN_MENUS = new ConcurrentHashMap<>();
@@ -142,6 +141,9 @@ public final class ProfessionBehaviorListeners {
         RECENT_COOKING_BLOCK_CLICKS.clear();
         LAST_FISH_AWARD_TICK.clear();
         RECENT_BOBBER_RETRIEVE_SOUND_TICK.clear();
+        synchronized (PENDING_BREAK_DROPS) {
+            PENDING_BREAK_DROPS.clear();
+        }
         synchronized (PENDING_RIGHT_CLICKS) {
             PENDING_RIGHT_CLICKS.clear();
         }
@@ -175,12 +177,23 @@ public final class ProfessionBehaviorListeners {
         }
     }
 
+    private static final TagKey<Item> TAG_FORGE_SEEDS = TagKey.create(
+            Registries.ITEM, new ResourceLocation("forge", "seeds"));
     private static final TagKey<Item> TAG_C_SEEDS = TagKey.create(
-            Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "seeds"));
+            Registries.ITEM, new ResourceLocation("c", "seeds"));
     private static final TagKey<Item> TAG_FID_SEEDS = TagKey.create(
-            Registries.ITEM, ResourceLocation.fromNamespaceAndPath("fid", "seeds"));
+            Registries.ITEM, new ResourceLocation("fid", "seeds"));
+    private static final TagKey<Item> TAG_FORGE_CROPS = TagKey.create(
+            Registries.ITEM, new ResourceLocation("forge", "crops"));
     private static final TagKey<Item> TAG_C_CROPS = TagKey.create(
-            Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "crops"));
+            Registries.ITEM, new ResourceLocation("c", "crops"));
+
+    private record PendingBreakDropCheck(
+            UUID playerId,
+            ServerLevel level,
+            BlockPos pos,
+            List<UUID> dropsBefore
+    ) {}
 
     private record PendingRightClickCheck(
             UUID playerId,
@@ -246,9 +259,9 @@ public final class ProfessionBehaviorListeners {
                         "io.redspace.ironsspellbooks.api.events.InscribeSpellEvent");
                 Method getEntity = inscribeCls.getMethod("getEntity");
                 Method getSpellData = inscribeCls.getMethod("getSpellData");
-                NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, (Class) inscribeCls, event -> {
+                MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, (Class) inscribeCls, event -> {
                     try {
-                        if (event instanceof net.neoforged.bus.api.ICancellableEvent c && c.isCanceled()) {
+                        if (((Event) event).isCancelable() && ((Event) event).isCanceled()) {
                             return;
                         }
                         Object playerObj = getEntity.invoke(event);
@@ -473,34 +486,25 @@ public final class ProfessionBehaviorListeners {
     }
 
     private static boolean isPlainWaterBottle(ItemStack stack) {
-        PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
-        if (contents == null) {
+        Potion potion = PotionUtils.getPotion(stack);
+        if (potion == null || potion == Potions.EMPTY) {
             return true;
         }
-        return contents.is(Potions.WATER) || contents.is(Potions.MUNDANE) || contents.is(Potions.THICK);
+        return potion == Potions.WATER || potion == Potions.MUNDANE || potion == Potions.THICK;
     }
 
     private static void markFreshBrewedPotion(ItemStack stack) {
-        CustomData cd = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
-        CompoundTag tag = cd.copyTag();
-        tag.putBoolean(FRESH_BREW_MARKER, true);
-        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        stack.getOrCreateTag().putBoolean(FRESH_BREW_MARKER, true);
     }
 
     private static boolean consumeFreshBrewedMarker(ItemStack stack) {
-        CustomData cd = stack.get(DataComponents.CUSTOM_DATA);
-        if (cd == null || cd.isEmpty()) {
+        CompoundTag tag = stack.getTag();
+        if (tag == null || !tag.getBoolean(FRESH_BREW_MARKER)) {
             return false;
         }
-        CompoundTag tag = cd.copyTag();
-        if (!tag.getBoolean(FRESH_BREW_MARKER)) {
-            return false;
-        }
-        tag.remove(FRESH_BREW_MARKER);
-        if (tag.isEmpty()) {
-            stack.remove(DataComponents.CUSTOM_DATA);
-        } else {
-            stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        stack.removeTagKey(FRESH_BREW_MARKER);
+        if (stack.getTag() != null && stack.getTag().isEmpty()) {
+            stack.setTag(null);
         }
         return true;
     }
@@ -528,7 +532,7 @@ public final class ProfessionBehaviorListeners {
     }
 
     private static boolean isForageableGrassBlock(Block block) {
-        return block == Blocks.SHORT_GRASS || block == Blocks.TALL_GRASS
+        return block == Blocks.GRASS || block == Blocks.TALL_GRASS
                 || block == Blocks.FERN || block == Blocks.LARGE_FERN;
     }
 
@@ -536,7 +540,8 @@ public final class ProfessionBehaviorListeners {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
-        if (stack.is(TAG_C_SEEDS) || stack.is(TAG_FID_SEEDS) || stack.is(TAG_C_CROPS)) {
+        if (stack.is(TAG_FORGE_SEEDS) || stack.is(TAG_C_SEEDS) || stack.is(TAG_FID_SEEDS)
+                || stack.is(TAG_FORGE_CROPS) || stack.is(TAG_C_CROPS)) {
             return true;
         }
         ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
@@ -591,30 +596,14 @@ public final class ProfessionBehaviorListeners {
             ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 3L, "harvest_berry");
         } else if (isCropLikeBlock(block, state) && extractMaturityScore(state) >= 100) {
             ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 4L, "harvest_mod_crop");
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onBlockDrops(BlockDropsEvent event) {
-        if (event.isCanceled() || !ProfessionManager.isEnabled() || !(event.getLevel() instanceof ServerLevel level)) {
-            return;
-        }
-        BlockState state = event.getState();
-        if (!isForageableGrassBlock(state.getBlock())) {
-            return;
-        }
-        if (PlacedBlockTracker.consumeIfPlayerPlaced(level, event.getPos())) {
-            return;
-        }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getBreaker());
-        if (sp == null) {
-            return;
-        }
-        boolean hasSeedOrCrop = event.getDrops().stream()
-                .map(ItemEntity::getItem)
-                .anyMatch(ProfessionBehaviorListeners::isForageableSeedOrCropDrop);
-        if (hasSeedOrCrop) {
-            ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 2L, "forage_seeds");
+        } else if (isForageableGrassBlock(block)) {
+            if (!PlacedBlockTracker.consumeIfPlayerPlaced(level, pos)) {
+                List<UUID> dropsBefore = snapshotNearbyItemEntities(level, pos);
+                synchronized (PENDING_BREAK_DROPS) {
+                    PENDING_BREAK_DROPS.add(new PendingBreakDropCheck(
+                            sp.getUUID(), level, pos.immutable(), dropsBefore));
+                }
+            }
         }
     }
 
@@ -816,9 +805,14 @@ public final class ProfessionBehaviorListeners {
         if (id == null || !"kaleidoscope_tavern:shaker".equals(id.toString())) {
             return false;
         }
-        ResourceLocation compId = ResourceLocation.fromNamespaceAndPath("kaleidoscope_tavern", "shaker_result");
-        var opt = BuiltInRegistries.DATA_COMPONENT_TYPE.getOptional(compId);
-        return opt.isPresent() && stack.has(opt.get());
+        CompoundTag tag = stack.getTag();
+        if (tag == null || tag.isEmpty()) {
+            return false;
+        }
+        return tag.contains("shaker_result")
+                || tag.contains("ShakerResult")
+                || tag.contains("kaleidoscope_tavern:shaker_result")
+                || tag.size() > (tag.contains("Damage") ? 1 : 0);
     }
 
     private static void registerTapWatchIfAttachedToBarrel(ServerPlayer sp, ServerLevel level, BlockPos tapPos, BlockState tapState) {
@@ -828,7 +822,7 @@ public final class ProfessionBehaviorListeners {
             if (be == null) continue;
             ResourceLocation beBlockId = BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock());
             if (beBlockId != null && "kaleidoscope_tavern:barrel".equals(beBlockId.toString())) {
-                CompoundTag nbt = be.saveWithoutMetadata(level.registryAccess());
+                CompoundTag nbt = be.saveWithoutMetadata();
                 if ("kaleidoscope_tavern:empty".equals(nbt.getString("recipe_id"))) {
                     return;
                 }
@@ -1050,18 +1044,40 @@ public final class ProfessionBehaviorListeners {
     }
 
     @SubscribeEvent
-    public static void onServerTickPost(ServerTickEvent.Post event) {
-        if (!ProfessionManager.isEnabled()) {
+    public static void onServerTickPost(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !ProfessionManager.isEnabled()) {
             return;
         }
         processPendingRightClicks(event);
+        processPendingBreakDrops(event);
         processPendingTapWatches(event);
         if (event.getServer().getTickCount() % 10 == 0) {
             processOpenMenus(event);
         }
     }
 
-    private static void processPendingRightClicks(ServerTickEvent.Post event) {
+    private static void processPendingBreakDrops(TickEvent.ServerTickEvent event) {
+        List<PendingBreakDropCheck> batch;
+        synchronized (PENDING_BREAK_DROPS) {
+            if (PENDING_BREAK_DROPS.isEmpty()) {
+                return;
+            }
+            batch = new ArrayList<>(PENDING_BREAK_DROPS);
+            PENDING_BREAK_DROPS.clear();
+        }
+        for (PendingBreakDropCheck check : batch) {
+            ServerPlayer sp = event.getServer().getPlayerList().getPlayer(check.playerId());
+            if (sp == null) {
+                continue;
+            }
+            List<ItemStack> newDrops = collectNewNearbyDrops(check.level(), check.pos(), check.dropsBefore());
+            if (newDrops.stream().anyMatch(ProfessionBehaviorListeners::isForageableSeedOrCropDrop)) {
+                ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 2L, "forage_seeds");
+            }
+        }
+    }
+
+    private static void processPendingRightClicks(TickEvent.ServerTickEvent event) {
         List<PendingRightClickCheck> batch;
         synchronized (PENDING_RIGHT_CLICKS) {
             if (PENDING_RIGHT_CLICKS.isEmpty()) {
@@ -1183,7 +1199,7 @@ public final class ProfessionBehaviorListeners {
         }
     }
 
-    private static void processPendingTapWatches(ServerTickEvent.Post event) {
+    private static void processPendingTapWatches(TickEvent.ServerTickEvent event) {
         synchronized (PENDING_TAP_WATCHES) {
             if (PENDING_TAP_WATCHES.isEmpty()) {
                 return;
@@ -1197,7 +1213,7 @@ public final class ProfessionBehaviorListeners {
                     it.remove();
                     continue;
                 }
-                CompoundTag nbt = be.saveWithoutMetadata(watch.level.registryAccess());
+                CompoundTag nbt = be.saveWithoutMetadata();
                 int curOut = countBarrelOutputFromNbt(nbt);
                 if (curOut < watch.lastOutputCount) {
                     ServerPlayer sp = event.getServer().getPlayerList().getPlayer(watch.playerId);
@@ -1215,7 +1231,7 @@ public final class ProfessionBehaviorListeners {
         }
     }
 
-    private static void processOpenMenus(ServerTickEvent.Post event) {
+    private static void processOpenMenus(TickEvent.ServerTickEvent event) {
         if (OPEN_MENUS.isEmpty()) {
             return;
         }
@@ -1294,11 +1310,11 @@ public final class ProfessionBehaviorListeners {
     }
 
     private static boolean hasFoodOrPlaceableDishFeature(ItemStack stack) {
-        if (stack.has(DataComponents.FOOD)) {
+        if (stack.isEdible()) {
             return true;
         }
-        CustomData cd = stack.get(DataComponents.CUSTOM_DATA);
-        if (cd != null && !cd.isEmpty() && cd.copyTag().contains("WokDish", CompoundTag.TAG_COMPOUND)) {
+        CompoundTag tag = stack.getTag();
+        if (tag != null && !tag.isEmpty() && tag.contains("WokDish", CompoundTag.TAG_COMPOUND)) {
             return true;
         }
         return isPlaceableFoodBlockItem(stack.getItem());

@@ -1,10 +1,10 @@
 package cn.autoforged.module_shop_eco.eco.profession;
 
 import java.util.UUID;
-import net.neoforged.bus.api.Event;
+import net.minecraftforge.eventbus.api.Event;
 
 /**
- * 玩家职业等级提升通知事件（同时发布到 {@code ModuleShopApi.events()} 与 {@code NeoForge.EVENT_BUS}）。
+ * 玩家职业等级提升通知事件（同时发布到 {@code ModuleShopApi.events()} 与 {@code MinecraftForge.EVENT_BUS}）。
  */
 public final class ProfessionLevelUpEvent extends Event {
     private final UUID playerId;

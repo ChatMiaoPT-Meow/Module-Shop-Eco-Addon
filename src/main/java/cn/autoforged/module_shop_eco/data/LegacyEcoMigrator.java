@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
@@ -190,7 +189,7 @@ public final class LegacyEcoMigrator {
                     legacyDatFile == null ? "null path" : legacyDatFile.toString());
         }
         try {
-            CompoundTag fileRoot = NbtIo.readCompressed(legacyDatFile, NbtAccounter.unlimitedHeap());
+            CompoundTag fileRoot = NbtIo.readCompressed(legacyDatFile.toFile());
             return migrateFromLegacyRootInternal(fileRoot, target, force, markCheckedOnMiss);
         } catch (Exception ex) {
             return new MigrationResult(Status.FAILED, false, 0, 0, 0, ex.getMessage());

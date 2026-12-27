@@ -102,7 +102,7 @@ class QualityEvaluatorAndMigrationTest {
         fileRoot.put("data", legacyData);
 
         Path datFile = tempDir.resolve("module_shop.dat");
-        NbtIo.writeCompressed(fileRoot, datFile);
+        NbtIo.writeCompressed(fileRoot, datFile.toFile());
         byte[] originalBytes = Files.readAllBytes(datFile);
 
         // 首次迁移
@@ -148,8 +148,8 @@ class QualityEvaluatorAndMigrationTest {
         assertEquals(lvAfterNewProgress, target.careers.get(alice).getLevel("cooking"));
 
         // 验证 EcoSavedData NBT 持久化往返
-        CompoundTag saved = target.save(new CompoundTag(), null);
-        EcoSavedData reloaded = EcoSavedData.load(saved, null);
+        CompoundTag saved = target.save(new CompoundTag());
+        EcoSavedData reloaded = EcoSavedData.load(saved);
         assertTrue(reloaded.legacyMigrated);
         assertEquals(400_000L, reloaded.treasury.balance);
         assertEquals(lvAfterNewProgress, reloaded.careers.get(alice).getLevel("cooking"));
@@ -200,8 +200,8 @@ class QualityEvaluatorAndMigrationTest {
         CompoundTag mainDat = wrapTreasury(111_000L);
         Path ecoPath = worldDataDir.resolve("module_shop_eco_data.dat");
         Path mainPath = worldDataDir.resolve("module_shop_data.dat");
-        NbtIo.writeCompressed(ecoDat, ecoPath);
-        NbtIo.writeCompressed(mainDat, mainPath);
+        NbtIo.writeCompressed(ecoDat, ecoPath.toFile());
+        NbtIo.writeCompressed(mainDat, mainPath.toFile());
         byte[] ecoOrigBytes = Files.readAllBytes(ecoPath);
 
         EcoSavedData t1 = new EcoSavedData();
@@ -224,8 +224,8 @@ class QualityEvaluatorAndMigrationTest {
         CompoundTag plainInner = new CompoundTag();
         plainInner.putLong("catalogRevision", 2L);
         plainMain.put("data", plainInner);
-        NbtIo.writeCompressed(plainMain, mainPath);
-        NbtIo.writeCompressed(wrapTreasury(333_000L), worldDataDir.resolve("module_shop.dat"));
+        NbtIo.writeCompressed(plainMain, mainPath.toFile());
+        NbtIo.writeCompressed(wrapTreasury(333_000L), worldDataDir.resolve("module_shop.dat").toFile());
 
         EcoSavedData t3 = new EcoSavedData();
         LegacyEcoMigrator.MigrationResult r3 = LegacyEcoMigrator.migrateFromWorldDataDir(worldDataDir, t3, false);

@@ -319,7 +319,7 @@ public final class EcoPricing {
         long cheapest = Long.MAX_VALUE;
         for (CatalogEntryView entry : mallCatalog) {
             if (entry != null && !entry.stack().isEmpty() && entry.price() > 0L
-                    && ItemStack.isSameItemSameComponents(entry.stack(), stack)) {
+                    && ItemStack.isSameItemSameTags(entry.stack(), stack)) {
                 long singleAsk = effectiveSingleItemAsk(data, entry, virtualStockOffset);
                 if (singleAsk > 0L) {
                     cheapest = Math.min(cheapest, singleAsk);

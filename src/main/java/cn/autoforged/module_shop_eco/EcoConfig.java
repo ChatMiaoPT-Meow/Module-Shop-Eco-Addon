@@ -3,7 +3,7 @@ package cn.autoforged.module_shop_eco;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.common.ForgeConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
 
 /**
@@ -12,56 +12,56 @@ import org.apache.commons.lang3.tuple.Pair;
  * <p>完整保留原 Eco 2.8.1 全部经济参数默认值，确保从独立分叉版平滑过渡后体验一致。
  */
 public final class EcoConfig {
-    public static final ModConfigSpec SPEC;
+    public static final ForgeConfigSpec SPEC;
     public static final EcoConfig INSTANCE;
 
     static {
-        Pair<EcoConfig, ModConfigSpec> pair = new ModConfigSpec.Builder().configure(EcoConfig::new);
+        Pair<EcoConfig, ForgeConfigSpec> pair = new ForgeConfigSpec.Builder().configure(EcoConfig::new);
         INSTANCE = pair.getLeft();
         SPEC = pair.getRight();
     }
 
     // ---- [eco] 闭环国库与做市引擎 ----
-    public final ModConfigSpec.BooleanValue ecoEnabled;
-    public final ModConfigSpec.LongValue treasuryInitialReserve;
-    public final ModConfigSpec.LongValue treasuryTargetReserve;
-    public final ModConfigSpec.LongValue treasuryMinFloor;
-    public final ModConfigSpec.DoubleValue treasuryMinFactor;
-    public final ModConfigSpec.DoubleValue treasuryMaxFactor;
-    public final ModConfigSpec.DoubleValue askFloor;
-    public final ModConfigSpec.DoubleValue askCeiling;
-    public final ModConfigSpec.DoubleValue bidFloor;
-    public final ModConfigSpec.DoubleValue bidCeiling;
-    public final ModConfigSpec.DoubleValue maxBidToAskRatio;
-    public final ModConfigSpec.DoubleValue shippingToMallRatio;
-    public final ModConfigSpec.DoubleValue buybackToMallRatio;
-    public final ModConfigSpec.BooleanValue dynamicMallPricingForLimitedItems;
-    public final ModConfigSpec.IntValue blackMarketDefaultCap;
-    public final ModConfigSpec.DoubleValue blackMarketWarehouseFullRatio;
-    public final ModConfigSpec.DoubleValue blackMarketDailyDecayRatio;
-    public final ModConfigSpec.DoubleValue blackMarketScarcityDailyStep;
-    public final ModConfigSpec.DoubleValue blackMarketScarcityMaxBonus;
-    public final ModConfigSpec.ConfigValue<List<? extends String>> treasurySinkReasonPrefixes;
-    public final ModConfigSpec.ConfigValue<List<? extends String>> treasuryRefundReasonPrefixes;
-    public final ModConfigSpec.ConfigValue<String> quotaTimeZone;
+    public final ForgeConfigSpec.BooleanValue ecoEnabled;
+    public final ForgeConfigSpec.LongValue treasuryInitialReserve;
+    public final ForgeConfigSpec.LongValue treasuryTargetReserve;
+    public final ForgeConfigSpec.LongValue treasuryMinFloor;
+    public final ForgeConfigSpec.DoubleValue treasuryMinFactor;
+    public final ForgeConfigSpec.DoubleValue treasuryMaxFactor;
+    public final ForgeConfigSpec.DoubleValue askFloor;
+    public final ForgeConfigSpec.DoubleValue askCeiling;
+    public final ForgeConfigSpec.DoubleValue bidFloor;
+    public final ForgeConfigSpec.DoubleValue bidCeiling;
+    public final ForgeConfigSpec.DoubleValue maxBidToAskRatio;
+    public final ForgeConfigSpec.DoubleValue shippingToMallRatio;
+    public final ForgeConfigSpec.DoubleValue buybackToMallRatio;
+    public final ForgeConfigSpec.BooleanValue dynamicMallPricingForLimitedItems;
+    public final ForgeConfigSpec.IntValue blackMarketDefaultCap;
+    public final ForgeConfigSpec.DoubleValue blackMarketWarehouseFullRatio;
+    public final ForgeConfigSpec.DoubleValue blackMarketDailyDecayRatio;
+    public final ForgeConfigSpec.DoubleValue blackMarketScarcityDailyStep;
+    public final ForgeConfigSpec.DoubleValue blackMarketScarcityMaxBonus;
+    public final ForgeConfigSpec.ConfigValue<List<? extends String>> treasurySinkReasonPrefixes;
+    public final ForgeConfigSpec.ConfigValue<List<? extends String>> treasuryRefundReasonPrefixes;
+    public final ForgeConfigSpec.ConfigValue<String> quotaTimeZone;
 
     // ---- [eco_exchange] 外币单向结汇阀门 ----
-    public final ModConfigSpec.BooleanValue exchangeAllowWithdraw;
-    public final ModConfigSpec.LongValue playerDailyExchangeCap;
-    public final ModConfigSpec.LongValue globalDailyFxCap;
-    public final ModConfigSpec.DoubleValue treasuryDailyFxShare;
+    public final ForgeConfigSpec.BooleanValue exchangeAllowWithdraw;
+    public final ForgeConfigSpec.LongValue playerDailyExchangeCap;
+    public final ForgeConfigSpec.LongValue globalDailyFxCap;
+    public final ForgeConfigSpec.DoubleValue treasuryDailyFxShare;
 
     // ---- [eco_professions] 职业专精与专注点 ----
-    public final ModConfigSpec.BooleanValue professionsEnabled;
-    public final ModConfigSpec.IntValue dailyFocusRestore;
-    public final ModConfigSpec.IntValue maxFocusCap;
-    public final ModConfigSpec.DoubleValue baseFocusCostPerItem;
-    public final ModConfigSpec.DoubleValue maxProfessionPriceBonus;
-    public final ModConfigSpec.DoubleValue scarcityBonusMax;
-    public final ModConfigSpec.BooleanValue qualityBonusEnabled;
-    public final ModConfigSpec.IntValue combatGrinderKillThreshold;
+    public final ForgeConfigSpec.BooleanValue professionsEnabled;
+    public final ForgeConfigSpec.IntValue dailyFocusRestore;
+    public final ForgeConfigSpec.IntValue maxFocusCap;
+    public final ForgeConfigSpec.DoubleValue baseFocusCostPerItem;
+    public final ForgeConfigSpec.DoubleValue maxProfessionPriceBonus;
+    public final ForgeConfigSpec.DoubleValue scarcityBonusMax;
+    public final ForgeConfigSpec.BooleanValue qualityBonusEnabled;
+    public final ForgeConfigSpec.IntValue combatGrinderKillThreshold;
 
-    private EcoConfig(ModConfigSpec.Builder builder) {
+    private EcoConfig(ForgeConfigSpec.Builder builder) {
         builder.push("eco");
         ecoEnabled = builder.comment("是否启用阿尔比恩式官方做市商与闭环总钱箱机制")
                 .define("enabled", true);
@@ -104,11 +104,11 @@ public final class EcoConfig {
         treasurySinkReasonPrefixes = builder.comment("外部附属调用 EconomyApi.take 时视为系统净消耗并自动回流总钱箱的 reason 关键字")
                 .defineList("treasurySinkReasonPrefixes",
                         List.of("lottery", "抽卡", "祈愿", "blind_tax", "遗迹盲仓门票", "印花税", "stock_fee", "星途纪行"),
-                        () -> "lottery", o -> o instanceof String);
+                        o -> o instanceof String);
         treasuryRefundReasonPrefixes = builder.comment("外部附属调用 EconomyApi.add 时需从总钱箱冲正退回的 reason 关键字")
                 .defineList("treasuryRefundReasonPrefixes",
                         List.of("退回门票", "blind_refund"),
-                        () -> "退回门票", o -> o instanceof String);
+                        o -> o instanceof String);
         quotaTimeZone = builder.comment("每日专注与总钱箱收支自然日统计时区（留空使用服务器系统默认时区，如 Asia/Shanghai）")
                 .define("quotaTimeZone", "");
         builder.pop();

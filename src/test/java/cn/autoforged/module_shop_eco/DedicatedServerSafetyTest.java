@@ -13,11 +13,12 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * 专用服务端（Dedicated Server）零客户端类引用守卫：
  * 扫描服务端必载类的字节码常量池，确保绝不包含 {@code net/minecraft/client/}、
- * {@code net/neoforged/neoforge/client/} 或 {@code cn/autoforged/module_shop/api/client/} 引用。
+ * {@code net/minecraftforge/client/} 或 {@code cn/autoforged/module_shop/api/client/} 引用。
  */
 class DedicatedServerSafetyTest {
     private static final List<String> FORBIDDEN_CLIENT_PREFIXES = List.of(
             "net/minecraft/client/",
+            "net/minecraftforge/client/",
             "net/neoforged/neoforge/client/",
             "cn/autoforged/module_shop/api/client/",
             "cn/autoforged/module_shop_eco/client/EcoClientBootstrap",

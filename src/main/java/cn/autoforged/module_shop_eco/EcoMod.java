@@ -11,20 +11,21 @@ import cn.autoforged.module_shop_eco.eco.quality.QualityEvaluator;
 import cn.autoforged.module_shop_eco.network.EcoNetwork;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 /**
- * Module-Shop: Eco v3.0.0 独立官方附属入口（{@code modid = "module_shop_eco"}）。
+ * Module-Shop: Eco v3.0.0 独立官方附属入口（Forge 1.20.1，{@code modid = "module_shop_eco"}）。
  *
  * <p>100% 构建在 Module-Shop 2.1.0+ 公开 MIT API 1.9.0 之上，与主模组零 modid 冲突、零内部类耦合。
  * 客户端 UI 注册与客户端事件由仅在 {@code Dist.CLIENT} 加载的 {@code EcoClientBootstrap} 独立托管，
@@ -36,16 +37,18 @@ public final class EcoMod {
 
     private static int tickCounter;
 
-    public EcoMod(IEventBus modBus, ModContainer container) {
-        container.registerConfig(ModConfig.Type.COMMON, EcoConfig.SPEC, "module_shop_eco-common.toml");
-        modBus.addListener(EcoNetwork::register);
+    public EcoMod() {
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, EcoConfig.SPEC, "module_shop_eco-common.toml");
+        EcoNetwork.register();
+
+        IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         modBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ClearingHouse::registerHooks));
 
-        NeoForge.EVENT_BUS.addListener(EcoMod::onRegisterCommands);
-        NeoForge.EVENT_BUS.addListener(EcoMod::onServerStarted);
-        NeoForge.EVENT_BUS.addListener(EcoMod::onServerStopping);
-        NeoForge.EVENT_BUS.addListener(EcoMod::onServerTick);
-        NeoForge.EVENT_BUS.addListener(EcoMod::onPlayerLoggedIn);
+        MinecraftForge.EVENT_BUS.addListener(EcoMod::onRegisterCommands);
+        MinecraftForge.EVENT_BUS.addListener(EcoMod::onServerStarted);
+        MinecraftForge.EVENT_BUS.addListener(EcoMod::onServerStopping);
+        MinecraftForge.EVENT_BUS.addListener(EcoMod::onServerTick);
+        MinecraftForge.EVENT_BUS.addListener(EcoMod::onPlayerLoggedIn);
     }
 
     private static void onRegisterCommands(RegisterCommandsEvent event) {
@@ -69,7 +72,10 @@ public final class EcoMod {
         ProfessionBehaviorListeners.clearTransientCaches();
     }
 
-    private static void onServerTick(ServerTickEvent.Post event) {
+    private static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
         tickCounter++;
         if (tickCounter % 20 == 0) {
             MinecraftServer server = event.getServer();

@@ -250,7 +250,7 @@ public final class ClearingHouse {
                 if (data.supplyModeFor(entry.entryId(), entry.unlimited(), false) != SupplyMode.PLAYER_POOL) {
                     continue;
                 }
-                if (!ItemStack.isSameItemSameComponents(entry.stack(), soldStack)) {
+                if (!ItemStack.isSameItemSameTags(entry.stack(), soldStack)) {
                     continue;
                 }
                 int bc = Math.max(1, entry.bundleCount());
