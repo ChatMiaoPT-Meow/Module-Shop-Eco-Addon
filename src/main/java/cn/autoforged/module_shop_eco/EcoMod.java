@@ -37,7 +37,7 @@ public final class EcoMod {
     private static int tickCounter;
 
     public EcoMod(IEventBus modBus, ModContainer container) {
-        container.registerConfig(ModConfig.Type.COMMON, EcoConfig.SPEC, "module_shop_eco-common.toml");
+        container.registerConfig(ModConfig.Type.LOCAL, EcoConfig.SPEC, "module_shop_eco-common.toml");
         modBus.addListener(EcoNetwork::register);
         modBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ClearingHouse::registerHooks));
 

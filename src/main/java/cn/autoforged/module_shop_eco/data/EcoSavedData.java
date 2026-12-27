@@ -1,13 +1,18 @@
 package cn.autoforged.module_shop_eco.data;
 
 import cn.autoforged.module_shop_eco.EcoConfig;
+import cn.autoforged.module_shop_eco.EcoMod;
+import com.mojang.serialization.DataResult;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
 /**
  * Module-Shop: Eco 独立持久化存档（{@code <world>/data/module_shop_eco.dat}）。
@@ -17,6 +22,26 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class EcoSavedData extends SavedData {
     public static final String DATA_NAME = "module_shop_eco";
     public static final int SCHEMA_VERSION = 1;
+
+    private static final SavedDataType<EcoSavedData> TYPE = new SavedDataType<>(
+            Identifier.fromNamespaceAndPath(EcoMod.MODID, DATA_NAME),
+            level -> new EcoSavedData(),
+            level -> {
+                HolderLookup.Provider regs = Objects.requireNonNull(level, "overworld required").registryAccess();
+                return CompoundTag.CODEC.flatXmap(tag -> {
+                    try {
+                        return DataResult.success(load(tag, regs));
+                    } catch (RuntimeException ex) {
+                        return DataResult.error(() -> "Invalid module_shop_eco data: " + ex);
+                    }
+                }, data -> {
+                    try {
+                        return DataResult.success(data.save(new CompoundTag(), regs));
+                    } catch (RuntimeException ex) {
+                        return DataResult.error(() -> "Cannot encode module_shop_eco data: " + ex);
+                    }
+                });
+            });
 
     public ShopTreasury treasury;
     public final Map<String, BlackMarketBucket> blackMarket = new LinkedHashMap<>();
@@ -38,10 +63,7 @@ public final class EcoSavedData extends SavedData {
     }
 
     public static EcoSavedData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new Factory<>(EcoSavedData::new, EcoSavedData::load),
-                DATA_NAME
-        );
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 
     public PlayerProfessionProfile career(UUID playerId) {
@@ -77,7 +99,6 @@ public final class EcoSavedData extends SavedData {
         setDirty();
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putInt("schemaVersion", SCHEMA_VERSION);
         tag.put("treasury", treasury.save());
@@ -125,38 +146,37 @@ public final class EcoSavedData extends SavedData {
         int defCap = EcoConfig.blackMarketDefaultCap();
 
         if (tag.contains("treasury")) {
-            data.treasury = ShopTreasury.load(tag.getCompound("treasury"), defInit, defTarget);
+            data.treasury = ShopTreasury.load(tag.getCompoundOrEmpty("treasury"), defInit, defTarget);
         }
         if (tag.contains("blackMarket")) {
-            CompoundTag bmTag = tag.getCompound("blackMarket");
-            for (String key : bmTag.getAllKeys()) {
-                data.blackMarket.put(key, BlackMarketBucket.load(bmTag.getCompound(key), defCap));
+            CompoundTag bmTag = tag.getCompoundOrEmpty("blackMarket");
+            for (String key : bmTag.keySet()) {
+                data.blackMarket.put(key, BlackMarketBucket.load(bmTag.getCompoundOrEmpty(key), defCap));
             }
         }
         if (tag.contains("careers")) {
-            CompoundTag careersTag = tag.getCompound("careers");
-            for (String key : careersTag.getAllKeys()) {
+            CompoundTag careersTag = tag.getCompoundOrEmpty("careers");
+            for (String key : careersTag.keySet()) {
                 try {
                     UUID id = UUID.fromString(key);
-                    data.careers.put(id, PlayerProfessionProfile.load(careersTag.getCompound(key)));
+                    data.careers.put(id, PlayerProfessionProfile.load(careersTag.getCompoundOrEmpty(key)));
                 } catch (IllegalArgumentException ignored) {
                 }
             }
         }
         if (tag.contains("mallSupplyModes")) {
-            CompoundTag modesTag = tag.getCompound("mallSupplyModes");
-            for (String key : modesTag.getAllKeys()) {
-                SupplyMode mode = SupplyMode.byId(modesTag.getString(key), null);
+            CompoundTag modesTag = tag.getCompoundOrEmpty("mallSupplyModes");
+            for (String key : modesTag.keySet()) {
+                SupplyMode mode = SupplyMode.byId(modesTag.getStringOr(key, ""), null);
                 if (mode != null) {
                     data.mallSupplyModes.put(key, mode);
                 }
             }
         }
-        data.lastBlackMarketDecayDay = tag.contains("lastBlackMarketDecayDay")
-                ? tag.getLong("lastBlackMarketDecayDay") : Long.MIN_VALUE;
-        data.legacyMigrationChecked = tag.getBoolean("legacyMigrationChecked");
-        data.legacyMigrated = tag.getBoolean("legacyMigrated");
-        data.legacyMigrationSummary = tag.getString("legacyMigrationSummary");
+        data.lastBlackMarketDecayDay = tag.getLongOr("lastBlackMarketDecayDay", Long.MIN_VALUE);
+        data.legacyMigrationChecked = tag.getBooleanOr("legacyMigrationChecked", false);
+        data.legacyMigrated = tag.getBooleanOr("legacyMigrated", false);
+        data.legacyMigrationSummary = tag.getStringOr("legacyMigrationSummary", "");
         return data;
     }
 }

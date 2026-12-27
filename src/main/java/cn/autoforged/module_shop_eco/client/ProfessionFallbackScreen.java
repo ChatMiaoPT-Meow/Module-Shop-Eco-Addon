@@ -3,7 +3,7 @@ package cn.autoforged.module_shop_eco.client;
 import cn.autoforged.module_shop.api.client.ShopModules;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -41,7 +41,7 @@ public final class ProfessionFallbackScreen extends Screen {
                             Component.translatable("gui.module_shop_eco.profession.config_btn"),
                             b -> {
                                 if (this.minecraft != null) {
-                                    this.minecraft.setScreen(new ProfessionConfigScreen(this));
+                                    this.minecraft.gui.setScreen(new ProfessionConfigScreen(this));
                                 }
                             })
                     .bounds(left + 132, top + ph - 26, 100, 18).build());
@@ -52,22 +52,22 @@ public final class ProfessionFallbackScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mx, int my, float partialTick) {
-        renderTransparentBackground(g);
+    public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float partialTick) {
+        extractTransparentBackground(g);
         int pw = Math.min(340, this.width - 24);
         int ph = Math.min(220, this.height - 24);
         int left = (this.width - pw) / 2;
         int top = (this.height - ph) / 2;
 
         g.fill(left, top, left + pw, top + ph, 0xE6141822);
-        g.drawCenteredString(this.font, this.title, left + pw / 2, top + 10, 0xFFFFFF);
+        g.centeredText(this.font, this.title, left + pw / 2, top + 10, 0xFFFFFFFF);
 
         EcoHomeWidget.Summary s = EcoHomeWidget.currentSummary();
         String summaryLine = Component.translatable("gui.module_shop_eco.profession.focus_now").getString()
                 + ": " + s.focusPoints() + "/" + s.focusMax()
                 + "  |  " + Component.translatable("gui.module_shop_eco.home_widget.treasury", s.treasuryBalance()).getString()
                 + " (" + s.healthPct() + "%)";
-        g.drawString(this.font, summaryLine, left + 12, top + 26, 0xFFCC66, false);
+        g.text(this.font, summaryLine, left + 12, top + 26, 0xFFFFCC66, false);
 
         boolean zh = EcoClientBootstrap.isZhClient();
         List<EcoClientState.ProfessionView> list = EcoClientState.professions;
@@ -79,10 +79,10 @@ public final class ProfessionFallbackScreen extends Screen {
             }
             String line = String.format(Locale.ROOT, "%s  Lv.%d  (+%.1f%% · %.1f)",
                     pv.localizedName(zh), pv.level, pv.bonusPct, pv.focusCost);
-            g.drawString(this.font, line, left + 12, rowY, 0xE8ECF2, false);
+            g.text(this.font, line, left + 12, rowY, 0xFFE8ECF2, false);
             rowY += 15;
         }
-        super.render(g, mx, my, partialTick);
+        super.extractRenderState(g, mx, my, partialTick);
     }
 
     @Override

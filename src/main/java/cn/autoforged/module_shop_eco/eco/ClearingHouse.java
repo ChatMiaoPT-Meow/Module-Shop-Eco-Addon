@@ -102,7 +102,7 @@ public final class ClearingHouse {
         if (server == null || data == null || !EcoPricing.isEcoActive()) {
             return;
         }
-        long gameDay = server.overworld().getDayTime() / 24000L;
+        long gameDay = server.overworld().getOverworldClockTime() / 24000L;
         List<CatalogEntryView> mall = List.of();
         try {
             mall = ModuleShopApi.catalog().entries(ShopScope.MALL);
@@ -366,7 +366,7 @@ public final class ClearingHouse {
 
     private static long currentGameDay() {
         MinecraftServer server = ModuleShopApi.server();
-        return server == null ? 0L : server.overworld().getDayTime() / 24000L;
+        return server == null ? 0L : server.overworld().getOverworldClockTime() / 24000L;
     }
 
     // =========================================================================

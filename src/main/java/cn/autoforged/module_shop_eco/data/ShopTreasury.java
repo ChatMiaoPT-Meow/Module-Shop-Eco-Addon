@@ -120,12 +120,12 @@ public final class ShopTreasury {
     public static ShopTreasury load(CompoundTag tag, long defaultInitial, long defaultTarget) {
         ShopTreasury t = new ShopTreasury(defaultInitial, defaultTarget);
         if (tag != null && !tag.isEmpty()) {
-            t.balance = Math.max(0L, tag.getLong("balance"));
-            t.targetReserve = Math.max(1L, tag.contains("targetReserve") ? tag.getLong("targetReserve") : defaultTarget);
-            t.fxDay = tag.contains("fxDay") ? tag.getLong("fxDay") : Long.MIN_VALUE;
-            t.fxPaidToday = Math.max(0L, tag.getLong("fxPaidToday"));
-            t.inflowToday = Math.max(0L, tag.getLong("inflowToday"));
-            t.outflowToday = Math.max(0L, tag.getLong("outflowToday"));
+            t.balance = Math.max(0L, tag.getLongOr("balance", 0L));
+            t.targetReserve = Math.max(1L, tag.getLongOr("targetReserve", defaultTarget));
+            t.fxDay = tag.getLongOr("fxDay", Long.MIN_VALUE);
+            t.fxPaidToday = Math.max(0L, tag.getLongOr("fxPaidToday", 0L));
+            t.inflowToday = Math.max(0L, tag.getLongOr("inflowToday", 0L));
+            t.outflowToday = Math.max(0L, tag.getLongOr("outflowToday", 0L));
         }
         return t;
     }

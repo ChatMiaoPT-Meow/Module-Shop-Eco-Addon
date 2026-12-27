@@ -92,10 +92,10 @@ public final class BlackMarketBucket {
     public static BlackMarketBucket load(CompoundTag tag, int fallbackCap) {
         BlackMarketBucket b = new BlackMarketBucket(0, fallbackCap);
         if (tag != null) {
-            b.currentStock = Math.max(0, tag.getInt("stock"));
-            b.targetCapacity = Math.max(1, tag.contains("cap") ? tag.getInt("cap") : fallbackCap);
-            b.scarcityBonus = Math.max(0.0D, tag.getDouble("scarcity"));
-            b.lastSettleDay = tag.contains("lastDay") ? tag.getLong("lastDay") : Long.MIN_VALUE;
+            b.currentStock = Math.max(0, tag.getIntOr("stock", 0));
+            b.targetCapacity = Math.max(1, tag.getIntOr("cap", fallbackCap));
+            b.scarcityBonus = Math.max(0.0D, tag.getDoubleOr("scarcity", 0.0D));
+            b.lastSettleDay = tag.getLongOr("lastDay", Long.MIN_VALUE);
         }
         return b;
     }

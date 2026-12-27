@@ -19,7 +19,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -30,14 +30,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.TamableAnimal;
-import net.minecraft.world.entity.animal.AbstractGolem;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.entity.animal.MushroomCow;
-import net.minecraft.world.entity.animal.Sheep;
-import net.minecraft.world.entity.animal.SnowGolem;
+import net.minecraft.world.entity.animal.cow.Cow;
+import net.minecraft.world.entity.animal.cow.MushroomCow;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.animal.goat.Goat;
-import net.minecraft.world.entity.animal.horse.AbstractHorse;
+import net.minecraft.world.entity.animal.golem.AbstractGolem;
+import net.minecraft.world.entity.animal.golem.SnowGolem;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.Npc;
@@ -48,7 +48,6 @@ import net.minecraft.world.inventory.BrewingStandMenu;
 import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.HoeItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -103,6 +102,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerXpEvent;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -176,11 +176,11 @@ public final class ProfessionBehaviorListeners {
     }
 
     private static final TagKey<Item> TAG_C_SEEDS = TagKey.create(
-            Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "seeds"));
+            Registries.ITEM, Identifier.fromNamespaceAndPath("c", "seeds"));
     private static final TagKey<Item> TAG_FID_SEEDS = TagKey.create(
-            Registries.ITEM, ResourceLocation.fromNamespaceAndPath("fid", "seeds"));
+            Registries.ITEM, Identifier.fromNamespaceAndPath("fid", "seeds"));
     private static final TagKey<Item> TAG_C_CROPS = TagKey.create(
-            Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "crops"));
+            Registries.ITEM, Identifier.fromNamespaceAndPath("c", "crops"));
 
     private record PendingRightClickCheck(
             UUID playerId,
@@ -310,14 +310,14 @@ public final class ProfessionBehaviorListeners {
         if (victim == killer || isSummonOrPetOrNpc(victim)) {
             return;
         }
-        ResourceLocation victimKey = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());
+        Identifier victimKey = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());
         String ns = victimKey != null ? victimKey.getNamespace() : "";
         String path = victimKey != null ? victimKey.getPath() : "";
 
         boolean isEnemy = victim instanceof Enemy;
         boolean isBoss = ProfessionOutputFilter.isHostileBossCandidate(
                 ns, path, victim.getMaxHealth(),
-                victim.getType().is(EntityTypeTags.RAIDERS),
+                victim.getType().builtInRegistryHolder().is(EntityTypeTags.RAIDERS),
                 isEnemy,
                 victim.getType().getCategory().isFriendly(),
                 victim instanceof Animal,
@@ -387,13 +387,13 @@ public final class ProfessionBehaviorListeners {
         if (entity == null) {
             return false;
         }
-        ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         String ns = id != null ? id.getNamespace() : "";
         String path = id != null ? id.getPath() : "";
         boolean isTamable = entity instanceof TamableAnimal;
         boolean isOwnedNonHorse = !(entity instanceof AbstractHorse)
                 && entity instanceof OwnableEntity ownable
-                && ownable.getOwnerUUID() != null;
+                && ownable.getOwnerReference() != null;
         boolean isTamedHorse = entity instanceof AbstractHorse horse && horse.isTamed();
         boolean isNpc = entity instanceof Npc;
         return ProfessionOutputFilter.isSummonOrPetOrNpc(
@@ -405,7 +405,7 @@ public final class ProfessionBehaviorListeners {
         if (entity == null || entity.isBaby() || isSummonOrPetOrNpc(entity)) {
             return false;
         }
-        ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         String ns = id != null ? id.getNamespace() : "";
         String path = id != null ? id.getPath() : "";
         boolean fidaLoaded = ModList.get().isLoaded("flavor_immersed_daily_argo");
@@ -417,7 +417,7 @@ public final class ProfessionBehaviorListeners {
         if (entity == null || isSummonOrPetOrNpc(entity)) {
             return false;
         }
-        ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         String ns = id != null ? id.getNamespace() : "";
         String path = id != null ? id.getPath() : "";
         return ProfessionOutputFilter.isBreedableLivestockId(
@@ -493,7 +493,7 @@ public final class ProfessionBehaviorListeners {
             return false;
         }
         CompoundTag tag = cd.copyTag();
-        if (!tag.getBoolean(FRESH_BREW_MARKER)) {
+        if (!tag.getBooleanOr(FRESH_BREW_MARKER, false)) {
             return false;
         }
         tag.remove(FRESH_BREW_MARKER);
@@ -539,7 +539,7 @@ public final class ProfessionBehaviorListeners {
         if (stack.is(TAG_C_SEEDS) || stack.is(TAG_FID_SEEDS) || stack.is(TAG_C_CROPS)) {
             return true;
         }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (id == null) {
             return false;
         }
@@ -550,7 +550,7 @@ public final class ProfessionBehaviorListeners {
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onBlockBreak(BlockEvent.BreakEvent event) {
+    public static void onBlockBreak(BreakBlockEvent event) {
         if (event.isCanceled() || !ProfessionManager.isEnabled() || !(event.getLevel() instanceof ServerLevel level)) {
             return;
         }
@@ -671,7 +671,7 @@ public final class ProfessionBehaviorListeners {
         }
         BlockPos pos = event.getPos().immutable();
         BlockState state = level.getBlockState(pos);
-        ResourceLocation blockKey = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        Identifier blockKey = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         String blockId = blockKey == null ? "" : blockKey.toString();
 
         if ("minecraft:brewing_stand".equals(blockId)) {
@@ -745,7 +745,7 @@ public final class ProfessionBehaviorListeners {
         if (block instanceof GrowingPlantBlock && !hasFruitingBooleanProperty(state)) {
             return true;
         }
-        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(block);
+        Identifier id = BuiltInRegistries.BLOCK.getKey(block);
         String blockId = id != null ? id.toString() : "";
         return ProfessionOutputFilter.isNonCropStageOrFruitBlockName(blockId, block.getClass().getName());
     }
@@ -766,10 +766,10 @@ public final class ProfessionBehaviorListeners {
         if (held == null || held.isEmpty()) {
             return false;
         }
-        if (held.getItem() instanceof HoeItem) {
+        if (held.is(net.minecraft.tags.ItemTags.HOES)) {
             return true;
         }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(held.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(held.getItem());
         if (id == null) {
             return false;
         }
@@ -785,7 +785,7 @@ public final class ProfessionBehaviorListeners {
         for (BlockPos scanPos : BlockPos.betweenClosed(center.offset(-1, -1, -1), center.offset(1, 1, 1))) {
             BlockState s = level.getBlockState(scanPos);
             if (isCropLikeBlock(s.getBlock(), s) && extractMaturityScore(s) >= 100) {
-                ResourceLocation key = BuiltInRegistries.BLOCK.getKey(s.getBlock());
+                Identifier key = BuiltInRegistries.BLOCK.getKey(s.getBlock());
                 targets.put(scanPos.immutable(), key == null ? "" : key.toString());
             }
         }
@@ -812,11 +812,11 @@ public final class ProfessionBehaviorListeners {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (id == null || !"kaleidoscope_tavern:shaker".equals(id.toString())) {
             return false;
         }
-        ResourceLocation compId = ResourceLocation.fromNamespaceAndPath("kaleidoscope_tavern", "shaker_result");
+        Identifier compId = Identifier.fromNamespaceAndPath("kaleidoscope_tavern", "shaker_result");
         var opt = BuiltInRegistries.DATA_COMPONENT_TYPE.getOptional(compId);
         return opt.isPresent() && stack.has(opt.get());
     }
@@ -826,14 +826,14 @@ public final class ProfessionBehaviorListeners {
             BlockPos adj = tapPos.relative(dir);
             BlockEntity be = level.getBlockEntity(adj);
             if (be == null) continue;
-            ResourceLocation beBlockId = BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock());
+            Identifier beBlockId = BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock());
             if (beBlockId != null && "kaleidoscope_tavern:barrel".equals(beBlockId.toString())) {
                 CompoundTag nbt = be.saveWithoutMetadata(level.registryAccess());
-                if ("kaleidoscope_tavern:empty".equals(nbt.getString("recipe_id"))) {
+                if ("kaleidoscope_tavern:empty".equals(nbt.getStringOr("recipe_id", ""))) {
                     return;
                 }
                 int outCount = countBarrelOutputFromNbt(nbt);
-                int brewLv = Math.max(1, nbt.getInt("brew_level"));
+                int brewLv = Math.max(1, nbt.getIntOr("brew_level", 0));
                 if (outCount > 0) {
                     synchronized (PENDING_TAP_WATCHES) {
                         PENDING_TAP_WATCHES.removeIf(w -> w.barrelPos.equals(adj));
@@ -846,15 +846,12 @@ public final class ProfessionBehaviorListeners {
     }
 
     private static int countBarrelOutputFromNbt(CompoundTag barrelTag) {
-        if (!barrelTag.contains("output", 10)) {
+        if (!(barrelTag.get("output") instanceof CompoundTag out)) {
             return 0;
         }
-        CompoundTag out = barrelTag.getCompound("output");
-        if (out.contains("Items", 9)) {
-            var list = out.getList("Items", 10);
-            if (!list.isEmpty()) {
-                return Math.max(1, list.getCompound(0).getInt("count"));
-            }
+        var list = out.getListOrEmpty("Items");
+        if (!list.isEmpty()) {
+            return Math.max(1, list.getCompoundOrEmpty(0).getIntOr("count", 0));
         }
         return 0;
     }
@@ -915,8 +912,8 @@ public final class ProfessionBehaviorListeners {
         }
         AbstractContainerMenu menu = event.getContainer();
         if (menu instanceof BrewingStandMenu) {
-            for (ItemStack s : sp.getInventory().items) {
-                consumeFreshBrewedMarker(s);
+            for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
+                consumeFreshBrewedMarker(sp.getInventory().getItem(i));
             }
             return;
         }
@@ -1085,7 +1082,7 @@ public final class ProfessionBehaviorListeners {
             }
 
             BlockState afterState = check.level().getBlockState(check.pos());
-            ResourceLocation afterKey = BuiltInRegistries.BLOCK.getKey(afterState.getBlock());
+            Identifier afterKey = BuiltInRegistries.BLOCK.getKey(afterState.getBlock());
             String afterBlockId = afterKey == null ? "" : afterKey.toString();
 
             if (!check.areaHarvestTargets().containsKey(check.pos())
@@ -1106,7 +1103,7 @@ public final class ProfessionBehaviorListeners {
                         areaHarvested++;
                         continue;
                     }
-                    ResourceLocation curKey = BuiltInRegistries.BLOCK.getKey(cur.getBlock());
+                    Identifier curKey = BuiltInRegistries.BLOCK.getKey(cur.getBlock());
                     String curId = curKey == null ? "" : curKey.toString();
                     if (!curId.equals(entry.getValue())
                             || (isCropLikeBlock(cur.getBlock(), cur) && extractMaturityScore(cur) < 100)) {
@@ -1246,7 +1243,7 @@ public final class ProfessionBehaviorListeners {
     }
 
     private static boolean isShrivingStone(ItemStack stack) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return id != null && id.getPath().contains("shriving_stone");
     }
 
@@ -1263,7 +1260,7 @@ public final class ProfessionBehaviorListeners {
         if (stack == null || stack.isEmpty() || QualityEvaluator.isRejectedWaste(stack)) {
             return;
         }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (id == null) {
             return;
         }
@@ -1288,7 +1285,7 @@ public final class ProfessionBehaviorListeners {
         if (stack == null || stack.isEmpty() || QualityEvaluator.isRejectedWaste(stack)) {
             return false;
         }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return id != null && ProfessionOutputFilter.isEligibleCookedDishForXp(
                 id.getNamespace(), id.getPath(), hasFoodOrPlaceableDishFeature(stack));
     }
@@ -1298,7 +1295,7 @@ public final class ProfessionBehaviorListeners {
             return true;
         }
         CustomData cd = stack.get(DataComponents.CUSTOM_DATA);
-        if (cd != null && !cd.isEmpty() && cd.copyTag().contains("WokDish", CompoundTag.TAG_COMPOUND)) {
+        if (cd != null && !cd.isEmpty() && cd.copyTag().get("WokDish") instanceof CompoundTag) {
             return true;
         }
         return isPlaceableFoodBlockItem(stack.getItem());
@@ -1333,7 +1330,7 @@ public final class ProfessionBehaviorListeners {
         if (stack == null || stack.isEmpty() || QualityEvaluator.isRejectedWaste(stack)) {
             return false;
         }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return id != null && ProfessionOutputFilter.isEligibleBartendingOutputForXp(
                 id.getNamespace(), id.getPath());
     }

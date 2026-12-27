@@ -49,9 +49,9 @@ public final class PlayerProfessionProfile {
             Progress p = new Progress();
             if (t != null) {
                 int maxLv = Math.max(effectiveMaxLevel(), 500);
-                p.level = Math.max(1, Math.min(maxLv, t.getInt("lv")));
-                p.xp = Math.max(0L, t.getLong("xp"));
-                p.totalXp = Math.max(0L, t.getLong("totalXp"));
+                p.level = Math.max(1, Math.min(maxLv, t.getIntOr("lv", 1)));
+                p.xp = Math.max(0L, t.getLongOr("xp", 0L));
+                p.totalXp = Math.max(0L, t.getLongOr("totalXp", 0L));
             }
             return p;
         }
@@ -229,24 +229,24 @@ public final class PlayerProfessionProfile {
         if (tag == null || tag.isEmpty()) {
             return profile;
         }
-        profile.focusPoints = tag.contains("focus") ? tag.getDouble("focus") : -1.0D;
-        profile.lastFocusRestoreDay = tag.contains("focusDay") ? tag.getLong("focusDay") : Long.MIN_VALUE;
-        profile.focusSellEnabled = !tag.contains("focusOn") || tag.getBoolean("focusOn");
-        profile.exchangeDay = tag.contains("exchangeDay") ? tag.getLong("exchangeDay") : Long.MIN_VALUE;
-        profile.exchangeToday = Math.max(0L, tag.getLong("exchangeToday"));
+        profile.focusPoints = tag.getDoubleOr("focus", -1.0D);
+        profile.lastFocusRestoreDay = tag.getLongOr("focusDay", Long.MIN_VALUE);
+        profile.focusSellEnabled = tag.getBooleanOr("focusOn", true);
+        profile.exchangeDay = tag.getLongOr("exchangeDay", Long.MIN_VALUE);
+        profile.exchangeToday = Math.max(0L, tag.getLongOr("exchangeToday", 0L));
 
-        CompoundTag profTag = tag.getCompound("profs");
-        for (String key : profTag.getAllKeys()) {
-            profile.professions.put(key, Progress.load(profTag.getCompound(key)));
+        CompoundTag profTag = tag.getCompoundOrEmpty("profs");
+        for (String key : profTag.keySet()) {
+            profile.professions.put(key, Progress.load(profTag.getCompoundOrEmpty(key)));
         }
-        CompoundTag revTag = tag.getCompound("verifiedRev");
-        for (String dayStr : revTag.getAllKeys()) {
+        CompoundTag revTag = tag.getCompoundOrEmpty("verifiedRev");
+        for (String dayStr : revTag.keySet()) {
             try {
                 long day = Long.parseLong(dayStr);
-                CompoundTag oneDay = revTag.getCompound(dayStr);
+                CompoundTag oneDay = revTag.getCompoundOrEmpty(dayStr);
                 Map<String, Long> map = new HashMap<>();
-                for (String pk : oneDay.getAllKeys()) {
-                    long val = oneDay.getLong(pk);
+                for (String pk : oneDay.keySet()) {
+                    long val = oneDay.getLongOr(pk, 0L);
                     if (val > 0L) {
                         map.put(pk, val);
                     }

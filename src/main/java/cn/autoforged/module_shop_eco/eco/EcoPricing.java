@@ -11,7 +11,7 @@ import cn.autoforged.module_shop_eco.eco.profession.ProfessionConfig;
 import cn.autoforged.module_shop_eco.eco.quality.QualityEvaluator;
 import java.util.List;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -173,7 +173,7 @@ public final class EcoPricing {
         if (stack == null || stack.isEmpty()) {
             return "";
         }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return id == null ? "" : id.toString();
     }
 

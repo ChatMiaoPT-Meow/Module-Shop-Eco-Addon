@@ -9,7 +9,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
@@ -220,16 +219,13 @@ public final class LegacyEcoMigrator {
             return new MigrationResult(Status.NO_LEGACY_ECO_DATA, false, 0, 0, 0, "empty nbt");
         }
 
-        CompoundTag dataTag = legacyRoot.contains("data", Tag.TAG_COMPOUND)
-                ? legacyRoot.getCompound("data")
+        CompoundTag dataTag = legacyRoot.get("data") instanceof CompoundTag nested
+                ? nested
                 : legacyRoot;
 
-        boolean hasTreasury = dataTag.contains("treasury", Tag.TAG_COMPOUND)
-                && !dataTag.getCompound("treasury").isEmpty();
-        boolean hasBlackMarket = dataTag.contains("blackMarket", Tag.TAG_COMPOUND)
-                && !dataTag.getCompound("blackMarket").isEmpty();
-        boolean hasRootProfs = dataTag.contains("professions", Tag.TAG_COMPOUND)
-                && !dataTag.getCompound("professions").isEmpty();
+        boolean hasTreasury = dataTag.get("treasury") instanceof CompoundTag trTag && !trTag.isEmpty();
+        boolean hasBlackMarket = dataTag.get("blackMarket") instanceof CompoundTag bmCheck && !bmCheck.isEmpty();
+        boolean hasRootProfs = dataTag.get("professions") instanceof CompoundTag prCheck && !prCheck.isEmpty();
         boolean hasAccountCareers = hasAnyAccountCareer(dataTag);
         boolean hasSupplyModes = hasAnyMallSupplyMode(dataTag);
 
@@ -245,7 +241,7 @@ public final class LegacyEcoMigrator {
         boolean treasuryMigrated = false;
         if (hasTreasury) {
             target.treasury = ShopTreasury.load(
-                    dataTag.getCompound("treasury"),
+                    dataTag.getCompoundOrEmpty("treasury"),
                     EcoConfig.treasuryInitialReserve(),
                     EcoConfig.treasuryTargetReserve()
             );
@@ -255,47 +251,42 @@ public final class LegacyEcoMigrator {
         int bucketsMigrated = 0;
         if (hasBlackMarket) {
             int defCap = EcoConfig.blackMarketDefaultCap();
-            CompoundTag bmTag = dataTag.getCompound("blackMarket");
-            for (String key : bmTag.getAllKeys()) {
+            CompoundTag bmTag = dataTag.getCompoundOrEmpty("blackMarket");
+            for (String key : bmTag.keySet()) {
                 if (key == null || key.isEmpty()) {
                     continue;
                 }
                 if (force || !target.blackMarket.containsKey(key)) {
-                    target.blackMarket.put(key, BlackMarketBucket.load(bmTag.getCompound(key), defCap));
+                    target.blackMarket.put(key, BlackMarketBucket.load(bmTag.getCompoundOrEmpty(key), defCap));
                     bucketsMigrated++;
                 }
             }
         }
         if (dataTag.contains("lastBlackMarketDecayDay")) {
-            long legacyDay = dataTag.getLong("lastBlackMarketDecayDay");
+            long legacyDay = dataTag.getLongOr("lastBlackMarketDecayDay", Long.MIN_VALUE);
             if (force || target.lastBlackMarketDecayDay == Long.MIN_VALUE) {
                 target.lastBlackMarketDecayDay = legacyDay;
             }
         }
 
         int careersMigrated = 0;
-        if (dataTag.contains("accounts", Tag.TAG_COMPOUND)) {
-            CompoundTag accountsTag = dataTag.getCompound("accounts");
-            for (String key : accountsTag.getAllKeys()) {
+        if (dataTag.get("accounts") instanceof CompoundTag accountsTag) {
+            for (String key : accountsTag.keySet()) {
                 UUID uuid = tryParseUuid(key);
                 if (uuid == null) {
                     continue;
                 }
-                CompoundTag acctTag = accountsTag.getCompound(key);
-                if (!acctTag.contains("career", Tag.TAG_COMPOUND)) {
-                    continue;
-                }
-                CompoundTag careerTag = acctTag.getCompound("career");
-                if (careerTag.isEmpty()) {
+                CompoundTag acctTag = accountsTag.getCompoundOrEmpty(key);
+                if (!(acctTag.get("career") instanceof CompoundTag careerTag) || careerTag.isEmpty()) {
                     continue;
                 }
                 if (force || !target.careers.containsKey(uuid)) {
                     PlayerProfessionProfile profile = PlayerProfessionProfile.load(careerTag);
                     if (acctTag.contains("exchangeDay")) {
-                        profile.exchangeDay = acctTag.getLong("exchangeDay");
+                        profile.exchangeDay = acctTag.getLongOr("exchangeDay", Long.MIN_VALUE);
                     }
                     if (acctTag.contains("exchangeToday")) {
-                        profile.exchangeToday = Math.max(0L, acctTag.getLong("exchangeToday"));
+                        profile.exchangeToday = Math.max(0L, acctTag.getLongOr("exchangeToday", 0L));
                     }
                     target.careers.put(uuid, profile);
                     careersMigrated++;
@@ -303,26 +294,25 @@ public final class LegacyEcoMigrator {
             }
         }
         if (hasRootProfs) {
-            CompoundTag profsTag = dataTag.getCompound("professions");
-            for (String key : profsTag.getAllKeys()) {
+            CompoundTag profsTag = dataTag.getCompoundOrEmpty("professions");
+            for (String key : profsTag.keySet()) {
                 UUID uuid = tryParseUuid(key);
                 if (uuid == null) {
                     continue;
                 }
                 if (force || !target.careers.containsKey(uuid)) {
-                    target.careers.put(uuid, PlayerProfessionProfile.load(profsTag.getCompound(key)));
+                    target.careers.put(uuid, PlayerProfessionProfile.load(profsTag.getCompoundOrEmpty(key)));
                     careersMigrated++;
                 }
             }
         }
 
         int supplyModesMigrated = 0;
-        if (dataTag.contains("mallPool", Tag.TAG_LIST)) {
-            ListTag mallList = dataTag.getList("mallPool", Tag.TAG_COMPOUND);
+        if (dataTag.get("mallPool") instanceof ListTag mallList) {
             for (int i = 0; i < mallList.size(); i++) {
-                CompoundTag itemTag = mallList.getCompound(i);
-                String entryId = itemTag.getString("entryId");
-                String rawMode = itemTag.getString("supplyMode");
+                CompoundTag itemTag = mallList.getCompoundOrEmpty(i);
+                String entryId = itemTag.getStringOr("entryId", "");
+                String rawMode = itemTag.getStringOr("supplyMode", "");
                 if (!entryId.isBlank() && !rawMode.isBlank()) {
                     SupplyMode mode = SupplyMode.byId(rawMode, null);
                     if (mode != null && (force || !target.mallSupplyModes.containsKey(entryId))) {
@@ -346,13 +336,12 @@ public final class LegacyEcoMigrator {
     }
 
     private static boolean hasAnyAccountCareer(CompoundTag dataTag) {
-        if (!dataTag.contains("accounts", Tag.TAG_COMPOUND)) {
+        if (!(dataTag.get("accounts") instanceof CompoundTag accounts)) {
             return false;
         }
-        CompoundTag accounts = dataTag.getCompound("accounts");
-        for (String k : accounts.getAllKeys()) {
-            CompoundTag acct = accounts.getCompound(k);
-            if (acct.contains("career", Tag.TAG_COMPOUND) && !acct.getCompound("career").isEmpty()) {
+        for (String k : accounts.keySet()) {
+            CompoundTag acct = accounts.getCompoundOrEmpty(k);
+            if (acct.get("career") instanceof CompoundTag career && !career.isEmpty()) {
                 return true;
             }
         }
@@ -360,13 +349,12 @@ public final class LegacyEcoMigrator {
     }
 
     private static boolean hasAnyMallSupplyMode(CompoundTag dataTag) {
-        if (!dataTag.contains("mallPool", Tag.TAG_LIST)) {
+        if (!(dataTag.get("mallPool") instanceof ListTag list)) {
             return false;
         }
-        ListTag list = dataTag.getList("mallPool", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag item = list.getCompound(i);
-            if (!item.getString("entryId").isBlank() && !item.getString("supplyMode").isBlank()) {
+            CompoundTag item = list.getCompoundOrEmpty(i);
+            if (!item.getStringOr("entryId", "").isBlank() && !item.getStringOr("supplyMode", "").isBlank()) {
                 return true;
             }
         }

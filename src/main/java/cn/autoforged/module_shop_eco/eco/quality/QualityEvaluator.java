@@ -23,13 +23,12 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.EnchantmentTags;
-import net.minecraft.world.item.EnchantedBookItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.PotionItem;
-import net.minecraft.world.item.SuspiciousStewItem;
 import net.minecraft.world.item.TippedArrowItem;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.component.CustomData;
@@ -218,9 +217,9 @@ public final class QualityEvaluator {
         Item item = template.getItem();
         if (!template.isComponentsPatchEmpty()
                 || item instanceof PotionItem
-                || item instanceof EnchantedBookItem
+                || item == Items.ENCHANTED_BOOK
                 || item instanceof TippedArrowItem
-                || item instanceof SuspiciousStewItem) {
+                || item == Items.SUSPICIOUS_STEW) {
             return ItemStack.isSameItemSameComponents(template, candidate);
         }
         if (candidate.has(DataComponents.CUSTOM_NAME) || candidate.isDamaged()) {
@@ -243,7 +242,7 @@ public final class QualityEvaluator {
         }
         ensureLoaded();
 
-        ResourceLocation itemKey = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier itemKey = BuiltInRegistries.ITEM.getKey(stack.getItem());
         String itemId = itemKey == null ? "" : itemKey.toString();
         if (rejectedSet.contains(itemId)) {
             return QualityResult.reject("i18n:badge.module_shop_eco.quality_waste");
@@ -256,7 +255,7 @@ public final class QualityEvaluator {
                 return QualityResult.reject("i18n:badge.module_shop_eco.quality_plain_potion");
             }
         }
-        if (stack.getItem() instanceof EnchantedBookItem) {
+        if (stack.is(Items.ENCHANTED_BOOK)) {
             ItemEnchantments bk = stack.get(DataComponents.STORED_ENCHANTMENTS);
             if (bk == null || bk.isEmpty()) {
                 return QualityResult.reject("i18n:badge.module_shop_eco.quality_empty_book");
@@ -277,11 +276,10 @@ public final class QualityEvaluator {
         }
         if (customData != null && !customData.isEmpty()) {
             CompoundTag root = customData.copyTag();
-            if (root.contains("WokDish", Tag.TAG_COMPOUND)) {
-                CompoundTag wok = root.getCompound("WokDish");
-                boolean hasSeasoning = !root.getString("seasoning").isEmpty();
-                if (wok.contains("StirCount", Tag.TAG_ANY_NUMERIC)) {
-                    int stir = wok.getInt("StirCount");
+            if (root.get("WokDish") instanceof CompoundTag wok) {
+                boolean hasSeasoning = !root.getStringOr("seasoning", "").isEmpty();
+                if (wok.get("StirCount") instanceof NumericTag stirNum) {
+                    int stir = stirNum.intValue();
                     QualityResult wokRes = evaluateWokDishPure(stir, hasSeasoning, cfg);
                     if (wokRes.rejected()) {
                         return wokRes;
@@ -298,7 +296,7 @@ public final class QualityEvaluator {
         // 2. 森罗酒馆 / 次元酒窖 / 世界名酒：酒桶陈酿等级
         Tag brewTag = encodeDynamicComponent(stack, "kaleidoscope_tavern", "brew_level");
         if (brewTag instanceof NumericTag num) {
-            int level = Math.max(1, Math.min(6, num.getAsInt()));
+            int level = Math.max(1, Math.min(6, num.intValue()));
             double[] table = cfg.wineBrewLevelMultipliers;
             if (table != null && table.length >= level) {
                 double m = table[level - 1];
@@ -314,14 +312,14 @@ public final class QualityEvaluator {
         // 3. 捕星者（Starcatcher）
         Tag fishInfoTag = encodeDynamicComponent(stack, "starcatcher", "caught_fish_info");
         if (fishInfoTag instanceof CompoundTag fishCompound) {
-            boolean golden = fishCompound.getBoolean("golden");
+            boolean golden = fishCompound.getBooleanOr("golden", false);
             if (golden) {
                 mult *= cfg.starcatcherGoldenMultiplier;
                 if (primaryBadge.isEmpty()) {
                     primaryBadge = "i18n:badge.module_shop_eco.quality_golden_fish";
                 }
-            } else if (fishCompound.contains("percentile", Tag.TAG_ANY_NUMERIC)) {
-                float pct = fishCompound.getFloat("percentile");
+            } else if (fishCompound.get("percentile") instanceof NumericTag pctNum) {
+                float pct = pctNum.floatValue();
                 if (pct >= 0.0F && pct < 50.0F) {
                     double sizeBonus = cfg.starcatcherTopSizeMaxBonus * ((50.0D - pct) / 50.0D);
                     if (sizeBonus > 0.02D) {
@@ -352,12 +350,11 @@ public final class QualityEvaluator {
         // 5. 铁魔法（Iron's Spellbooks）法术卷轴
         if ("irons_spellbooks:scroll".equals(itemId)) {
             Tag spellContainer = encodeDynamicComponent(stack, "irons_spellbooks", "spell_container");
-            if (spellContainer instanceof CompoundTag scTag && scTag.contains("data", Tag.TAG_LIST)) {
-                ListTag list = scTag.getList("data", Tag.TAG_COMPOUND);
+            if (spellContainer instanceof CompoundTag scTag && scTag.get("data") instanceof ListTag list) {
                 if (!list.isEmpty()) {
-                    CompoundTag slot0 = list.getCompound(0);
-                    String spellId = slot0.getString("id");
-                    int spellLevel = Math.max(1, slot0.getInt("level"));
+                    CompoundTag slot0 = list.getCompoundOrEmpty(0);
+                    String spellId = slot0.getStringOr("id", "");
+                    int spellLevel = Math.max(1, slot0.getIntOr("level", 1));
                     double rarityMult = resolveIronsSpellRarityMultiplier(spellId, spellLevel);
                     double levelMult = 1.0D + 0.18D * (spellLevel - 1);
                     double scrollMult = Math.min(cfg.maxTotalQualityMultiplier, rarityMult * levelMult);
@@ -394,8 +391,8 @@ public final class QualityEvaluator {
 
         // 7. Quality Food 星级食材
         Tag qfTag = encodeDynamicComponent(stack, "quality_food", "quality");
-        if (qfTag instanceof CompoundTag qf && qf.contains("level", Tag.TAG_ANY_NUMERIC)) {
-            int qLv = qf.getInt("level");
+        if (qfTag instanceof CompoundTag qf && qf.get("level") instanceof NumericTag qLvNum) {
+            int qLv = qLvNum.intValue();
             if (qLv == 1) {
                 mult *= 1.15D;
                 if (primaryBadge.isEmpty()) {
@@ -421,7 +418,7 @@ public final class QualityEvaluator {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static Tag encodeDynamicComponent(ItemStack stack, String namespace, String path) {
         try {
-            ResourceLocation rl = ResourceLocation.fromNamespaceAndPath(namespace, path);
+            Identifier rl = Identifier.fromNamespaceAndPath(namespace, path);
             Optional<DataComponentType<?>> opt = BuiltInRegistries.DATA_COMPONENT_TYPE.getOptional(rl);
             if (opt.isEmpty()) {
                 return null;
@@ -444,7 +441,7 @@ public final class QualityEvaluator {
     private static double readDoubleComponent(ItemStack stack, String namespace, String path) {
         Tag t = encodeDynamicComponent(stack, namespace, path);
         if (t instanceof NumericTag num) {
-            return num.getAsDouble();
+            return num.doubleValue();
         }
         return 0.0D;
     }
@@ -458,13 +455,13 @@ public final class QualityEvaluator {
                 ironsChecked = true;
                 if (ModList.get().isLoaded("irons_spellbooks")) {
                     Class<?> regCls = Class.forName("io.redspace.ironsspellbooks.api.registry.SpellRegistry");
-                    ironsGetSpellMethod = regCls.getMethod("getSpell", ResourceLocation.class);
+                    ironsGetSpellMethod = regCls.getMethod("getSpell", Identifier.class);
                     Class<?> spellCls = Class.forName("io.redspace.ironsspellbooks.api.spells.AbstractSpell");
                     ironsGetRarityMethod = spellCls.getMethod("getRarity", int.class);
                 }
             }
             if (ironsGetSpellMethod != null && ironsGetRarityMethod != null) {
-                Object spell = ironsGetSpellMethod.invoke(null, ResourceLocation.tryParse(spellId));
+                Object spell = ironsGetSpellMethod.invoke(null, Identifier.tryParse(spellId));
                 if (spell != null) {
                     Object rarityEnum = ironsGetRarityMethod.invoke(spell, level);
                     if (rarityEnum instanceof Enum<?> e) {

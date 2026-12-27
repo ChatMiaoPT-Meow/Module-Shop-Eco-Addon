@@ -323,7 +323,7 @@ public final class ProfessionPage implements AddonPage {
         if (configBtnRect != null && mx >= configBtnRect[0] && mx < configBtnRect[0] + configBtnRect[2]
                 && my >= configBtnRect[1] && my < configBtnRect[1] + configBtnRect[3]) {
             EcoClientBootstrap.playClickSound();
-            Minecraft.getInstance().setScreen(new ProfessionConfigScreen(f.host().screen()));
+            Minecraft.getInstance().gui.setScreen(new ProfessionConfigScreen(f.host().screen()));
             return true;
         }
         if (focusBtnRect != null && mx >= focusBtnRect[0] && mx < focusBtnRect[0] + focusBtnRect[2]

@@ -16,7 +16,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * 严格仅客户端加载的 UI 注册、断线清理与客户端辅助工具（绝不被服务端类引用）。
@@ -53,20 +53,20 @@ public final class EcoClientBootstrap {
                 EcoClientState.ADMIN_ACTION_ID,
                 () -> Component.translatable("gui.module_shop_eco.profession.config_btn"),
                 EnumSet.allOf(AdminExtensions.AdminMode.class),
-                ctx -> Minecraft.getInstance().setScreen(new ProfessionConfigScreen(ctx.parentScreen()))
+                ctx -> Minecraft.getInstance().gui.setScreen(new ProfessionConfigScreen(ctx.parentScreen()))
         );
         HomeWidgets.register(new EcoHomeWidget());
     }
 
     public static void sendToggleFocus() {
         if (Minecraft.getInstance().getConnection() != null) {
-            PacketDistributor.sendToServer(EcoActionPayload.simple(EcoActionPayload.Action.TOGGLE_FOCUS));
+            ClientPacketDistributor.sendToServer(EcoActionPayload.simple(EcoActionPayload.Action.TOGGLE_FOCUS));
         }
     }
 
     public static void requestSync() {
         if (Minecraft.getInstance().getConnection() != null) {
-            PacketDistributor.sendToServer(EcoActionPayload.simple(EcoActionPayload.Action.REQUEST_SYNC));
+            ClientPacketDistributor.sendToServer(EcoActionPayload.simple(EcoActionPayload.Action.REQUEST_SYNC));
         }
     }
 

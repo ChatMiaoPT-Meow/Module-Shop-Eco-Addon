@@ -43,11 +43,74 @@ class EcoClearingAndQuoteHooksTest {
 
     @BeforeAll
     static void bootstrapMinecraft() {
-        if (LoadingModList.get() == null) {
-            LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+        if (net.neoforged.fml.loading.FMLLoader.getCurrentOrNull() == null) {
+            try {
+                var ctor = net.neoforged.fml.loading.FMLLoader.class.getDeclaredConstructor(
+                        ClassLoader.class, String[].class, net.neoforged.api.distmarker.Dist.class,
+                        boolean.class, java.nio.file.Path.class);
+                ctor.setAccessible(true);
+                var loader = ctor.newInstance(
+                        EcoClearingAndQuoteHooksTest.class.getClassLoader(),
+                        new String[0], net.neoforged.api.distmarker.Dist.DEDICATED_SERVER,
+                        false, java.nio.file.Path.of("."));
+                var listField = net.neoforged.fml.loading.FMLLoader.class.getDeclaredField("loadingModList");
+                listField.setAccessible(true);
+                listField.set(loader, LoadingModList.of(
+                        List.of(), List.of(), List.of(), List.of(), List.of(), Map.of()));
+            } catch (ReflectiveOperationException ex) {
+                throw new IllegalStateException("Failed to initialize minimal FML loader for JUnit", ex);
+            }
         }
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        try {
+            var raw = net.minecraft.data.registries.VanillaRegistries.createReloadableLookup(
+                    net.minecraft.data.registries.VanillaRegistries.createWorldLookup());
+            var namedCtor = net.minecraft.core.HolderSet.Named.class.getDeclaredConstructor(
+                    net.minecraft.core.HolderOwner.class, net.minecraft.tags.TagKey.class);
+            namedCtor.setAccessible(true);
+            var bindMethod = net.minecraft.core.HolderSet.Named.class.getDeclaredMethod("bind", List.class);
+            bindMethod.setAccessible(true);
+            net.minecraft.core.HolderLookup.Provider provider = new net.minecraft.core.HolderLookup.Provider() {
+                @Override
+                public java.util.stream.Stream<net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>>> listRegistryKeys() {
+                    return raw.listRegistryKeys();
+                }
+
+                @Override
+                public <T> java.util.Optional<net.minecraft.core.HolderLookup.RegistryLookup<T>> lookup(
+                        net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<? extends T>> key) {
+                    return raw.lookup(key).map(delegate -> new net.minecraft.core.HolderLookup.RegistryLookup.Delegate<T>() {
+                        @Override
+                        public net.minecraft.core.HolderLookup.RegistryLookup<T> parent() {
+                            return delegate;
+                        }
+
+                        @Override
+                        @SuppressWarnings("unchecked")
+                        public java.util.Optional<net.minecraft.core.HolderSet.Named<T>> get(net.minecraft.tags.TagKey<T> id) {
+                            return delegate.get(id).map(hs -> {
+                                if (hs.getClass() == net.minecraft.core.HolderSet.Named.class) {
+                                    return hs;
+                                }
+                                try {
+                                    var real = (net.minecraft.core.HolderSet.Named<T>) namedCtor.newInstance(delegate, id);
+                                    bindMethod.invoke(real, List.of());
+                                    return real;
+                                } catch (ReflectiveOperationException e) {
+                                    throw new IllegalStateException(e);
+                                }
+                            });
+                        }
+                    });
+                }
+            };
+            net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS
+                    .build(provider)
+                    .forEach(net.minecraft.core.component.DataComponentInitializers.PendingComponents::apply);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException("Failed to bind MC 26.3 item components for JUnit", ex);
+        }
     }
 
     @AfterEach

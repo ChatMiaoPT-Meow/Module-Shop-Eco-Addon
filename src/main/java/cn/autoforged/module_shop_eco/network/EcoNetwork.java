@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import net.minecraft.ChatFormatting;
+import net.minecraft.commands.Commands;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
@@ -53,7 +54,7 @@ public final class EcoNetwork {
     }
 
     public static void syncPlayer(ServerPlayer player) {
-        if (player == null || player.server == null) {
+        if (player == null || player.level().getServer() == null) {
             return;
         }
         EcoSnapshotPayload snapshot = buildSnapshot(player);
@@ -70,13 +71,13 @@ public final class EcoNetwork {
     }
 
     public static EcoSnapshotPayload buildSnapshot(ServerPlayer player) {
-        MinecraftServer server = player.server;
+        MinecraftServer server = player.level().getServer();
         EcoSavedData data = EcoSavedData.get(server);
         PlayerProfessionProfile career = data.career(player.getUUID());
         ProfessionManager.ensureFocusRefreshed(career);
 
         long quotaDay = EcoConfig.currentQuotaDay();
-        long gameDay = server.overworld().getDayTime() / 24000L;
+        long gameDay = server.overworld().getOverworldClockTime() / 24000L;
         data.treasury.rollDayIfNeeded(quotaDay);
 
         double health = data.treasury.healthFactor(EcoConfig.treasuryMinFactor(), EcoConfig.treasuryMaxFactor());
@@ -132,7 +133,8 @@ public final class EcoNetwork {
             ));
         }
 
-        boolean canAdmin = player.hasPermissions(2) || ModuleShopApi.adminAuth().canEditAdmin(player);
+        boolean canAdmin = Commands.LEVEL_GAMEMASTERS.check(player.permissions())
+                || ModuleShopApi.adminAuth().canEditAdmin(player);
 
         return new EcoSnapshotPayload(
                 EcoPricing.isEcoActive(),
@@ -180,12 +182,12 @@ public final class EcoNetwork {
     }
 
     public static void toggleFocus(ServerPlayer player) {
-        EcoSavedData data = EcoSavedData.get(player.server);
+        EcoSavedData data = EcoSavedData.get(player.level().getServer());
         PlayerProfessionProfile career = data.career(player.getUUID());
         ProfessionManager.ensureFocusRefreshed(career);
         career.focusSellEnabled = !career.focusSellEnabled;
         data.setDirty();
-        player.displayClientMessage(Component.translatable(
+        player.sendSystemMessage(Component.translatable(
                 career.focusSellEnabled
                         ? "msg.module_shop_eco.focus_on"
                         : "msg.module_shop_eco.focus_off")
@@ -260,7 +262,7 @@ public final class EcoNetwork {
             player.sendSystemMessage(Component.translatable("msg.module_shop_eco.prof_cfg_save_warn")
                     .withStyle(ChatFormatting.YELLOW));
         }
-        syncAll(player.server);
+        syncAll(player.level().getServer());
         ModuleShopApi.catalog().invalidateAllViews();
     }
 }

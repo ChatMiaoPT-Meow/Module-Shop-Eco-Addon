@@ -16,7 +16,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -24,8 +24,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.food.FoodProperties;
-import net.minecraft.world.item.ArmorItem;
-import net.minecraft.world.item.EnchantedBookItem;
 import net.minecraft.world.item.FishingRodItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -33,7 +31,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.PotionItem;
 import net.minecraft.world.item.ShearsItem;
 import net.minecraft.world.item.SpawnEggItem;
-import net.minecraft.world.item.TieredItem;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
@@ -101,11 +98,11 @@ public final class ProfessionManager {
         if (idStr == null || idStr.isBlank()) {
             return null;
         }
-        ResourceLocation rl = ResourceLocation.tryParse(idStr.trim());
+        Identifier rl = Identifier.tryParse(idStr.trim());
         if (rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) {
             return null;
         }
-        return BuiltInRegistries.ITEM.get(rl);
+        return BuiltInRegistries.ITEM.getValue(rl);
     }
 
     /** 确保某玩家的每日专注点已按当前自然日刷新。 */
@@ -159,7 +156,7 @@ public final class ProfessionManager {
             return "";
         }
 
-        ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        Identifier key = BuiltInRegistries.ITEM.getKey(stack.getItem());
         String fullId = key == null ? "" : key.toString().toLowerCase(Locale.ROOT);
         String ns = key == null ? "" : key.getNamespace().toLowerCase(Locale.ROOT);
         String path = key == null ? "" : key.getPath().toLowerCase(Locale.ROOT);
@@ -183,7 +180,7 @@ public final class ProfessionManager {
         }
 
         // 第 2 优先级：强语义物品类别细分
-        if (stack.getItem() instanceof EnchantedBookItem && active.containsKey(ProfessionConfig.ENCHANTING)) {
+        if (stack.is(Items.ENCHANTED_BOOK) && active.containsKey(ProfessionConfig.ENCHANTING)) {
             return ProfessionConfig.ENCHANTING;
         }
         if (stack.getItem() instanceof PotionItem && "minecraft".equals(ns) && active.containsKey(ProfessionConfig.BREWING)) {
@@ -219,7 +216,7 @@ public final class ProfessionManager {
             if (spec.outputMatchers == null) continue;
             for (String m : spec.outputMatchers) {
                 if (m != null && m.startsWith("#")) {
-                    ResourceLocation tagId = ResourceLocation.tryParse(m.substring(1).trim());
+                    Identifier tagId = Identifier.tryParse(m.substring(1).trim());
                     if (tagId != null && stack.is(TagKey.create(Registries.ITEM, tagId))) {
                         return spec.id;
                     }
@@ -249,7 +246,8 @@ public final class ProfessionManager {
     }
 
     private static boolean isLifestyleToolOrGear(Item item) {
-        return item instanceof TieredItem || item instanceof ArmorItem
+        ItemStack probe = new ItemStack(item);
+        return probe.has(DataComponents.TOOL) || probe.has(DataComponents.EQUIPPABLE)
                 || item instanceof ShearsItem || item instanceof FishingRodItem;
     }
 
@@ -299,12 +297,12 @@ public final class ProfessionManager {
                 || path.equals("boarkchop") || path.equals("blackberry") || path.equals("blueberry")) {
             return true;
         }
-        return stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "crops")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "seeds")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "fruit")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "fruits")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "raw_meats")))
-                || stack.is(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("c", "eggs")));
+        return stack.is(TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("c", "crops")))
+                || stack.is(TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("c", "seeds")))
+                || stack.is(TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("c", "fruit")))
+                || stack.is(TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("c", "fruits")))
+                || stack.is(TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("c", "raw_meats")))
+                || stack.is(TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("c", "eggs")));
     }
 
     /**
@@ -378,7 +376,7 @@ public final class ProfessionManager {
         if (spec == null) {
             return 1;
         }
-        MinecraftServer server = player.server;
+        MinecraftServer server = player.level().getServer();
         EcoSavedData data = EcoSavedData.get(server);
         PlayerProfessionProfile career = data.career(player.getUUID());
         ensureFocusRefreshed(career);
@@ -394,7 +392,7 @@ public final class ProfessionManager {
                 : (curXp + "/" + nextReq);
 
         Component profName = displayNameComponent(professionId);
-        player.displayClientMessage(
+        player.sendSystemMessage(
                 Component.translatable("msg.module_shop_eco.xp_gain",
                                 profName, newLevel, amount, progressText)
                         .withStyle(ChatFormatting.GOLD),
@@ -402,7 +400,8 @@ public final class ProfessionManager {
         );
 
         if (newLevel > oldLevel) {
-            player.playNotifySound(SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.85F, 1.15F);
+            player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.85F, 1.15F);
             double bonusPct = (EcoPricing.computeProfessionFocusMultiplier(
                     newLevel, EcoConfig.maxProfessionPriceBonus(), 1.0D) - 1.0D) * 100.0D;
             double focusCost = EcoPricing.computeFocusCostPerItem(newLevel, EcoConfig.baseFocusCostPerItem());

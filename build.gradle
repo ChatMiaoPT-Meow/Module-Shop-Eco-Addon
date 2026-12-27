@@ -1,20 +1,16 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.144'
+    id 'net.neoforged.moddev' version '2.0.150'
 }
 
 version = mod_version
 group = 'cn.autoforged.module_shop_eco'
 base { archivesName = 'module_shop_eco' }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 neoForge {
     version = project.neo_version
-    parchment {
-        mappingsVersion = project.parchment_mappings_version
-        minecraftVersion = project.parchment_minecraft_version
-    }
     runs {
         client { client() }
         server { server(); programArgument '--nogui' }
@@ -61,7 +57,7 @@ dependencies {
 
 def nonAsciiProjectPath = !projectDir.path.chars().allMatch { it < 128 }
 if (nonAsciiProjectPath) {
-    def asciiSafeRoot = new File(System.getProperty('java.io.tmpdir'), 'ms-eco-1211-junit-safe')
+    def asciiSafeRoot = new File(System.getProperty('java.io.tmpdir'), 'ms-eco-263-junit-safe')
     def syncMainForTest = tasks.register('syncMainClassesForTest', Sync) {
         dependsOn 'classes'
         from sourceSets.main.output.classesDirs
@@ -74,9 +70,10 @@ if (nonAsciiProjectPath) {
     }
     def syncApiAndMcJars = tasks.register('syncDepsForTest', Sync) {
         from(layout.buildDirectory.dir('moddev/artifacts')) {
-            include "neoforge-${project.neo_version}-merged.jar",
-                    "neoforge-${project.neo_version}.jar",
-                    "neoforge-${project.neo_version}-client-extra-aka-minecraft-resources.jar"
+            include "minecraft-patched-${project.neo_version}-merged.jar",
+                    "minecraft-patched-${project.neo_version}.jar",
+                    "neoforge-${project.neo_version}-merged.jar",
+                    "neoforge-${project.neo_version}.jar"
         }
         from(files(shopApiJar))
         dependsOn 'createMinecraftArtifacts'

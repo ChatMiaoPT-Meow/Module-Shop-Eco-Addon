@@ -25,7 +25,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -55,7 +55,7 @@ public final class EcoCommands {
                 .then(Commands.literal("focus")
                         .then(Commands.literal("toggle").executes(ctx -> focusToggle(ctx.getSource())))
                         .then(Commands.literal("set")
-                                .requires(s -> s.hasPermission(2))
+                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .then(Commands.argument("target", EntityArgument.player())
                                         .then(Commands.argument("amount", IntegerArgumentType.integer(0, 10_000_000))
                                                 .executes(ctx -> focusSet(
@@ -64,7 +64,7 @@ public final class EcoCommands {
                                                         IntegerArgumentType.getInteger(ctx, "amount")
                                                 ))))))
                 .then(Commands.literal("treasury")
-                        .requires(s -> s.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.literal("add")
                                 .then(Commands.argument("amount", LongArgumentType.longArg())
                                         .executes(ctx -> treasuryAdd(ctx.getSource(), LongArgumentType.getLong(ctx, "amount")))))
@@ -72,7 +72,7 @@ public final class EcoCommands {
                                 .then(Commands.argument("amount", LongArgumentType.longArg(0L))
                                         .executes(ctx -> treasurySet(ctx.getSource(), LongArgumentType.getLong(ctx, "amount"))))))
                 .then(Commands.literal("prof")
-                        .requires(s -> s.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.literal("addxp")
                                 .then(Commands.argument("target", EntityArgument.player())
                                         .then(Commands.argument("profId", StringArgumentType.word())
@@ -84,10 +84,10 @@ public final class EcoCommands {
                                                                 LongArgumentType.getLong(ctx, "amount")
                                                         )))))))
                 .then(Commands.literal("bind_cook")
-                        .requires(s -> s.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> bindCook(ctx.getSource())))
                 .then(Commands.literal("supply")
-                        .requires(s -> s.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.argument("entryId", StringArgumentType.string())
                                 .then(Commands.argument("mode", StringArgumentType.word())
                                         .executes(ctx -> setSupplyMode(
@@ -96,10 +96,10 @@ public final class EcoCommands {
                                                 StringArgumentType.getString(ctx, "mode")
                                         )))))
                 .then(Commands.literal("reload")
-                        .requires(s -> s.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> reload(ctx.getSource())))
                 .then(Commands.literal("migrate")
-                        .requires(s -> s.hasPermission(2))
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> migrate(ctx.getSource(), false))
                         .then(Commands.literal("force")
                                 .executes(ctx -> migrate(ctx.getSource(), true))));
@@ -177,7 +177,7 @@ public final class EcoCommands {
         data.setDirty();
         EcoNetwork.syncPlayer(target);
         source.sendSuccess(() -> Component.translatable("cmd.module_shop_eco.focus_set",
-                target.getGameProfile().getName(), clamped, maxCap).withStyle(ChatFormatting.GREEN), true);
+                target.getGameProfile().name(), clamped, maxCap).withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
@@ -222,7 +222,7 @@ public final class EcoCommands {
         EcoNetwork.syncPlayer(target);
         Component profName = ProfessionManager.displayNameComponent(profId);
         source.sendSuccess(() -> Component.translatable("cmd.module_shop_eco.prof_xp_granted",
-                target.getGameProfile().getName(), profName, amount, newLv).withStyle(ChatFormatting.GREEN), true);
+                target.getGameProfile().name(), profName, amount, newLv).withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
@@ -233,12 +233,12 @@ public final class EcoCommands {
             source.sendFailure(Component.translatable("cmd.module_shop_eco.bind_cook_no_target"));
             return 0;
         }
-        BlockState state = player.serverLevel().getBlockState(blockHit.getBlockPos());
+        BlockState state = player.level().getBlockState(blockHit.getBlockPos());
         if (state.isAir()) {
             source.sendFailure(Component.translatable("cmd.module_shop_eco.bind_cook_no_target"));
             return 0;
         }
-        ResourceLocation key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        Identifier key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         String blockId = key.toString();
         String blockName = state.getBlock().getName().getString();
         boolean bound = ProfessionConfig.toggleCookingBlock(blockId);

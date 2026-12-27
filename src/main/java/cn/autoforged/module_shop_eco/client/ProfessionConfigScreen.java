@@ -14,12 +14,13 @@ import io.github.humbleui.skija.Canvas;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -130,7 +131,7 @@ public final class ProfessionConfigScreen extends Screen {
     @Override
     public void onClose() {
         if (this.minecraft != null) {
-            this.minecraft.setScreen(this.parent);
+            this.minecraft.gui.setScreen(this.parent);
         }
     }
 
@@ -266,15 +267,15 @@ public final class ProfessionConfigScreen extends Screen {
         this.selXpField = makeField(12, "60");
         this.selBonusField = makeField(7, "5");
 
-        this.maxLevelField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}"));
-        this.starterBonusField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));
-        this.maxBonusField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));
-        this.dailyFocusField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,7}"));
-        this.maxFocusField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,8}"));
-        this.baseFocusField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,5}(\\.[0-9]{0,2})?"));
-        this.scarcityField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));
-        this.selXpField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,12}"));
-        this.selBonusField.editBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));
+        this.maxLevelField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}"));
+        this.starterBonusField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));
+        this.maxBonusField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));
+        this.dailyFocusField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,7}"));
+        this.maxFocusField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,8}"));
+        this.baseFocusField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,5}(\\.[0-9]{0,2})?"));
+        this.scarcityField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));
+        this.selXpField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,12}"));
+        this.selBonusField.filteredBox().setFilter(s -> s.isEmpty() || s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));
 
         this.syncingFields = true;
         try {
@@ -421,37 +422,37 @@ public final class ProfessionConfigScreen extends Screen {
                 bonusBps
         );
         if (this.minecraft != null && this.minecraft.getConnection() != null) {
-            PacketDistributor.sendToServer(payload);
+            ClientPacketDistributor.sendToServer(payload);
         }
         onClose();
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mx, int my, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float partialTick) {
         if (!ShopTheme.atomLibAvailable()) {
-            renderTransparentBackground(graphics);
+            extractTransparentBackground(graphics);
             int pw = 248;
             int ph = 200;
             int left = (this.width - pw) / 2;
             int top = (this.height - ph) / 2;
             graphics.fill(left, top, left + pw, top + ph, 0xE6141822);
-            graphics.drawCenteredString(this.font, this.title, left + pw / 2, top + 10, 0xFFFFFF);
-            graphics.drawString(this.font, tr("gui.module_shop_eco.prof_cfg.max_lv"), left + 16, top + 32, 0xCCCCCC, false);
-            graphics.drawString(this.font, tr("gui.module_shop_eco.prof_cfg.max_bonus"), left + 16, top + 58, 0xCCCCCC, false);
-            graphics.drawString(this.font, tr("gui.module_shop_eco.prof_cfg.daily_focus"), left + 16, top + 84, 0xCCCCCC, false);
-            graphics.drawString(this.font, tr("gui.module_shop_eco.prof_cfg.max_focus"), left + 16, top + 110, 0xCCCCCC, false);
-            graphics.drawString(this.font, tr("gui.module_shop_eco.prof_cfg.base_focus"), left + 16, top + 136, 0xCCCCCC, false);
+            graphics.centeredText(this.font, this.title, left + pw / 2, top + 10, 0xFFFFFFFF);
+            graphics.text(this.font, tr("gui.module_shop_eco.prof_cfg.max_lv"), left + 16, top + 32, 0xFFCCCCCC, false);
+            graphics.text(this.font, tr("gui.module_shop_eco.prof_cfg.max_bonus"), left + 16, top + 58, 0xFFCCCCCC, false);
+            graphics.text(this.font, tr("gui.module_shop_eco.prof_cfg.daily_focus"), left + 16, top + 84, 0xFFCCCCCC, false);
+            graphics.text(this.font, tr("gui.module_shop_eco.prof_cfg.max_focus"), left + 16, top + 110, 0xFFCCCCCC, false);
+            graphics.text(this.font, tr("gui.module_shop_eco.prof_cfg.base_focus"), left + 16, top + 136, 0xFFCCCCCC, false);
             if (!this.errorText.isEmpty()) {
-                graphics.drawString(this.font, this.errorText, left + 16, top + 156, 0xFF6666, false);
+                graphics.text(this.font, this.errorText, left + 16, top + 156, 0xFFFF6666, false);
             }
-            super.render(graphics, mx, my, partialTick);
+            super.extractRenderState(graphics, mx, my, partialTick);
             return;
         }
 
         if (this.parent != null) {
-            this.parent.render(graphics, -10000, -10000, partialTick);
+            this.parent.extractRenderState(graphics, -10000, -10000, partialTick);
         } else {
-            renderTransparentBackground(graphics);
+            extractTransparentBackground(graphics);
         }
         float dt = clock.tick();
         hits.clear();
@@ -699,10 +700,13 @@ public final class ProfessionConfigScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean isDoubleClick) {
         if (!ShopTheme.atomLibAvailable()) {
-            return super.mouseClicked(mx, my, button);
+            return super.mouseClicked(event, isDoubleClick);
         }
+        double mx = event.x();
+        double my = event.y();
+        int button = event.button();
         for (SkiaTextField tf : skiaFields) {
             if (tf.isVisible() && tf.mouseClicked(mx, my, button)) {
                 for (SkiaTextField other : skiaFields) {
@@ -724,22 +728,28 @@ public final class ProfessionConfigScreen extends Screen {
                 }
             }
         }
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(event, isDoubleClick);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mx = event.x();
+        double my = event.y();
+        int button = event.button();
         for (SkiaTextField tf : skiaFields) {
             tf.mouseReleased(mx, my, button);
         }
         if (listScroll.releaseBar()) {
             return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event);
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        double mx = event.x();
+        double my = event.y();
+        int button = event.button();
         for (SkiaTextField tf : skiaFields) {
             if (tf.isVisible() && tf.mouseDragged(mx, my, button, dx, dy)) {
                 return true;
@@ -748,7 +758,7 @@ public final class ProfessionConfigScreen extends Screen {
         if (listScroll.dragBar(my, listH - 4.0F)) {
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event, dx, dy);
     }
 
     @Override

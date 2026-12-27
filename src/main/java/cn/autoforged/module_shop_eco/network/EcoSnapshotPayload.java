@@ -3,7 +3,7 @@ package cn.autoforged.module_shop_eco.network;
 import cn.autoforged.module_shop_eco.EcoMod;
 import java.util.List;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * 服务端 -> 客户端同步的 Eco 全量状态快照（国库、黑市摘要、外币限额、玩家专注点、职业列表与专精成长配置表）。
@@ -42,7 +42,7 @@ public record EcoSnapshotPayload(
 ) implements CustomPacketPayload {
 
     public static final Type<EcoSnapshotPayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(EcoMod.MODID, "eco_snapshot"));
+            Identifier.fromNamespaceAndPath(EcoMod.MODID, "eco_snapshot"));
 
     public record ProfessionRow(
             String id,
