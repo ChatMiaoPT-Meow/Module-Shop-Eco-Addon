@@ -1,40 +1,18 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.150'
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'idea'
 }
 
 version = mod_version
-group = 'cn.autoforged.module_shop_eco'
-base { archivesName = 'module_shop_eco' }
+group = mod_group_id
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(25)
-
-neoForge {
-    version = project.neo_version
-    runs {
-        client { client() }
-        server { server(); programArgument '--nogui' }
-    }
-    mods {
-        "${mod_id}" { sourceSet sourceSets.main }
-    }
+base {
+    archivesName = mod_id
 }
 
-def shopVersion = project.module_shop_version.toString()
-def pick = { String key, String fallback -> (project.findProperty(key) ?: fallback).toString() }
-def shopRootProp = project.findProperty('module_shop_root')
-def shopLibs = shopRootProp ? new File(file(shopRootProp.toString()), 'build/libs') : file('libs')
-def shopApiJar = pick('module_shop_api_jar', new File(shopLibs, "module_shop-${shopVersion}-api.jar").path)
-def shopJar = pick('module_shop_jar', new File(shopLibs, "Module-Shop-${shopVersion}-for-NeoForge-${minecraft_version}.jar").path)
-
-tasks.named('compileJava').configure {
-    def apiJar = shopApiJar
-    doFirst {
-        if (!new File(apiJar).isFile()) {
-            throw new GradleException("找不到模块商店公共 API jar：${apiJar}\n" +
-                    "请先在主仓执行 ./gradlew apiJar，或将 module_shop-${shopVersion}-api.jar 放入 libs/ 目录。")
-        }
-    }
+repositories {
+    mavenCentral()
 }
 
 configurations {
@@ -42,69 +20,71 @@ configurations {
     runtimeClasspath.extendsFrom localRuntime
 }
 
+loom {
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
 apply from: 'gradle/atomlib.gradle'
 
+def shopApiJar = file("libs/${project.module_shop_api_jar_name}")
+
 dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+    compileOnly 'org.jetbrains:annotations:24.0.1'
+
     compileOnly files(shopApiJar)
-    testImplementation files(shopApiJar)
+    testCompileOnly files(shopApiJar)
+    testRuntimeOnly files(shopApiJar)
+
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
-    testCompileOnly files(sourceSets.main.compileClasspath)
-    if (new File(shopJar).isFile()) {
-        localRuntime files(shopJar)
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 
-def nonAsciiProjectPath = !projectDir.path.chars().allMatch { it < 128 }
-if (nonAsciiProjectPath) {
-    def asciiSafeRoot = new File(System.getProperty('java.io.tmpdir'), 'ms-eco-263-junit-safe')
-    def syncMainForTest = tasks.register('syncMainClassesForTest', Sync) {
-        dependsOn 'classes'
-        from sourceSets.main.output.classesDirs
-        from sourceSets.main.output.resourcesDir
-        into new File(asciiSafeRoot, 'main-classes')
-    }
-    def syncTestClasses = tasks.register('syncTestClassesForTest', Sync) {
-        from sourceSets.test.output.classesDirs
-        into new File(asciiSafeRoot, 'test-classes')
-    }
-    def syncApiAndMcJars = tasks.register('syncDepsForTest', Sync) {
-        from(layout.buildDirectory.dir('moddev/artifacts')) {
-            include "minecraft-patched-${project.neo_version}-merged.jar",
-                    "minecraft-patched-${project.neo_version}.jar",
-                    "neoforge-${project.neo_version}-merged.jar",
-                    "neoforge-${project.neo_version}.jar"
-        }
-        from(files(shopApiJar))
-        dependsOn 'createMinecraftArtifacts'
-        into new File(asciiSafeRoot, 'jars')
-    }
-    def asciiRuntimeDeps = (sourceSets.test.runtimeClasspath + sourceSets.main.runtimeClasspath).filter { File f ->
-        f.isFile() && f.path.chars().allMatch { it < 128 }
-    }
-    tasks.named('test', Test).configure {
-        dependsOn syncMainForTest, syncTestClasses, syncApiAndMcJars
-        testClassesDirs = files(new File(asciiSafeRoot, 'test-classes'))
-        classpath = files(
-                new File(asciiSafeRoot, 'test-classes'),
-                new File(asciiSafeRoot, 'main-classes'),
-                asciiRuntimeDeps,
-                fileTree(new File(asciiSafeRoot, 'jars'))
-        )
-    }
-} else {
-    tasks.named('test', Test).configure {
-        classpath += sourceSets.main.runtimeClasspath
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+tasks.withType(ProcessResources).configureEach {
+    filteringCharset = 'UTF-8'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    var replaceProperties = [
+            minecraft_version    : minecraft_version,
+            mod_id               : mod_id,
+            mod_name             : mod_name,
+            mod_license          : mod_license,
+            mod_version          : mod_version,
+            atomlib_version_range: atomlibVersionRange,
+    ]
+    inputs.properties replaceProperties
+    filesMatching('fabric.mod.json') {
+        expand replaceProperties
     }
 }
 
-tasks.named('test', Test).configure {
+tasks.withType(Test).configureEach {
     useJUnitPlatform()
-    testLogging { events 'passed', 'failed', 'skipped' }
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+    }
 }
 
 tasks.named('jar', Jar).configure {
-    archiveFileName = "Module-Shop-Eco-${mod_version}-for-NeoForge-${minecraft_version}.jar"
+    archiveFileName = "Module-Shop-Eco-${mod_version}-for-Fabric-${minecraft_version}.jar"
     from(rootProject.file('LICENSE')) {
         into 'META-INF'
     }
@@ -113,6 +93,3 @@ tasks.named('jar', Jar).configure {
         rename { 'LICENSE-MODULE-SHOP-ECO' }
     }
 }
-
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-tasks.withType(ProcessResources).configureEach { filteringCharset = 'UTF-8' }

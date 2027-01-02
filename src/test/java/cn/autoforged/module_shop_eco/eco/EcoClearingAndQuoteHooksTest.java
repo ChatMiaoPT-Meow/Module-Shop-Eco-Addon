@@ -24,7 +24,6 @@ import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.fml.loading.LoadingModList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -43,24 +42,6 @@ class EcoClearingAndQuoteHooksTest {
 
     @BeforeAll
     static void bootstrapMinecraft() {
-        if (net.neoforged.fml.loading.FMLLoader.getCurrentOrNull() == null) {
-            try {
-                var ctor = net.neoforged.fml.loading.FMLLoader.class.getDeclaredConstructor(
-                        ClassLoader.class, String[].class, net.neoforged.api.distmarker.Dist.class,
-                        boolean.class, java.nio.file.Path.class);
-                ctor.setAccessible(true);
-                var loader = ctor.newInstance(
-                        EcoClearingAndQuoteHooksTest.class.getClassLoader(),
-                        new String[0], net.neoforged.api.distmarker.Dist.DEDICATED_SERVER,
-                        false, java.nio.file.Path.of("."));
-                var listField = net.neoforged.fml.loading.FMLLoader.class.getDeclaredField("loadingModList");
-                listField.setAccessible(true);
-                listField.set(loader, LoadingModList.of(
-                        List.of(), List.of(), List.of(), List.of(), List.of(), Map.of()));
-            } catch (ReflectiveOperationException ex) {
-                throw new IllegalStateException("Failed to initialize minimal FML loader for JUnit", ex);
-            }
-        }
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         try {

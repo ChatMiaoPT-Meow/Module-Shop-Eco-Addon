@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${mod_version}",
+  "name": "${mod_name}",
+  "description": "Module-Shop 官方独立经济附属（Fabric 26.3，基于公开 MIT API 1.9.0）：闭环官方总钱箱、阿尔比恩式动态做市与黑市仓库引擎、零硬前置品质溢价、八大自由兼修职业专精与每日专注点、主页经济卡片与无损旧档迁移。",
+  "authors": [
+    "Ar Zhe",
+    "ChatMiao"
+  ],
+  "license": "${mod_license}",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "cn.autoforged.module_shop_eco.EcoMod"
+    ],
+    "client": [
+      "cn.autoforged.module_shop_eco.client.EcoClientBootstrap"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "fabric-api": "*",
+    "module_shop": ">=2.1.0"
+  },
+  "recommends": {
+    "atomlib": "${atomlib_version_range}"
+  }
+}

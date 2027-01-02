@@ -31,7 +31,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.PotionItem;
 import net.minecraft.world.item.ShearsItem;
 import net.minecraft.world.item.SpawnEggItem;
-import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * 八大职业核心服务：产出物归属识别、专注点恢复与结算、冷门紧缺倍率核算、经验发放与升级通知。
@@ -444,9 +443,5 @@ public final class ProfessionManager {
     private static void postLevelUp(UUID playerId, String professionId, int oldLv, int newLv) {
         ProfessionLevelUpEvent ev = new ProfessionLevelUpEvent(playerId, professionId, oldLv, newLv);
         ApiEvents.post(ev);
-        try {
-            NeoForge.EVENT_BUS.post(ev);
-        } catch (Throwable ignored) {
-        }
     }
 }

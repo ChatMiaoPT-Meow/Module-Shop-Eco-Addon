@@ -1,6 +1,7 @@
 package cn.autoforged.module_shop_eco;
 
 import cn.autoforged.module_shop_eco.command.EcoCommands;
+import cn.autoforged.module_shop_eco.config.EcoPlatform;
 import cn.autoforged.module_shop_eco.data.EcoSavedData;
 import cn.autoforged.module_shop_eco.data.LegacyEcoMigrator;
 import cn.autoforged.module_shop_eco.eco.ClearingHouse;
@@ -9,51 +10,49 @@ import cn.autoforged.module_shop_eco.eco.profession.ProfessionBehaviorListeners;
 import cn.autoforged.module_shop_eco.eco.profession.ProfessionConfig;
 import cn.autoforged.module_shop_eco.eco.quality.QualityEvaluator;
 import cn.autoforged.module_shop_eco.network.EcoNetwork;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
- * Module-Shop: Eco v3.0.0 独立官方附属入口（{@code modid = "module_shop_eco"}）。
- *
- * <p>100% 构建在 Module-Shop 2.1.0+ 公开 MIT API 1.9.0 之上，与主模组零 modid 冲突、零内部类耦合。
- * 客户端 UI 注册与客户端事件由仅在 {@code Dist.CLIENT} 加载的 {@code EcoClientBootstrap} 独立托管，
- * 确保本类与网络层在专用服务器（Dedicated Server）上零客户端类字节码引用。
+ * Module-Shop: Eco v3.0.1 独立官方附属入口（Fabric 26.3，{@code modid = "module_shop_eco"}）。
  */
-@Mod(EcoMod.MODID)
-public final class EcoMod {
+public final class EcoMod implements ModInitializer {
     public static final String MODID = "module_shop_eco";
 
     private static int tickCounter;
 
-    public EcoMod(IEventBus modBus, ModContainer container) {
-        container.registerConfig(ModConfig.Type.LOCAL, EcoConfig.SPEC, "module_shop_eco-common.toml");
-        modBus.addListener(EcoNetwork::register);
-        modBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ClearingHouse::registerHooks));
+    @Override
+    public void onInitialize() {
+        // Trigger initial TOML load/create in config/module_shop_eco-common.toml
+        EcoConfig.SPEC.file();
+        EcoNetwork.registerCommon();
+        ClearingHouse.registerHooks();
+        ProfessionBehaviorListeners.register();
 
-        NeoForge.EVENT_BUS.addListener(EcoMod::onRegisterCommands);
-        NeoForge.EVENT_BUS.addListener(EcoMod::onServerStarted);
-        NeoForge.EVENT_BUS.addListener(EcoMod::onServerStopping);
-        NeoForge.EVENT_BUS.addListener(EcoMod::onServerTick);
-        NeoForge.EVENT_BUS.addListener(EcoMod::onPlayerLoggedIn);
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+                EcoCommands.register(dispatcher));
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            EcoPlatform.setCurrentServer(server);
+            EcoSavedData.setActiveServer(server);
+        });
+        ServerLifecycleEvents.SERVER_STARTED.register(EcoMod::onServerStarted);
+        ServerLifecycleEvents.SERVER_STOPPING.register(EcoMod::onServerStopping);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            EcoPlatform.setCurrentServer(null);
+            EcoSavedData.setActiveServer(null);
+        });
+        ServerTickEvents.END_SERVER_TICK.register(EcoMod::onServerTick);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                EcoNetwork.syncPlayer(handler.player));
     }
 
-    private static void onRegisterCommands(RegisterCommandsEvent event) {
-        EcoCommands.register(event.getDispatcher());
-    }
-
-    private static void onServerStarted(ServerStartedEvent event) {
-        MinecraftServer server = event.getServer();
+    private static void onServerStarted(MinecraftServer server) {
+        EcoPlatform.setCurrentServer(server);
+        EcoSavedData.setActiveServer(server);
         tickCounter = 0;
         ProfessionConfig.reload();
         QualityEvaluator.reloadConfig();
@@ -64,22 +63,15 @@ public final class EcoMod {
         ClearingHouse.registerHooks();
     }
 
-    private static void onServerStopping(ServerStoppingEvent event) {
+    private static void onServerStopping(MinecraftServer server) {
         PlacedBlockTracker.clearAll();
         ProfessionBehaviorListeners.clearTransientCaches();
     }
 
-    private static void onServerTick(ServerTickEvent.Post event) {
+    private static void onServerTick(MinecraftServer server) {
         tickCounter++;
         if (tickCounter % 20 == 0) {
-            MinecraftServer server = event.getServer();
             ClearingHouse.tickBlackMarketDaily(server, EcoSavedData.get(server));
-        }
-    }
-
-    private static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer sp) {
-            EcoNetwork.syncPlayer(sp);
         }
     }
 }

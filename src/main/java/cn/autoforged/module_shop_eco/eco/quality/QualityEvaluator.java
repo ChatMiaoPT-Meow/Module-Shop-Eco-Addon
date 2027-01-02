@@ -34,8 +34,7 @@ import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.loading.FMLPaths;
+import cn.autoforged.module_shop_eco.config.EcoPlatform;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -107,7 +106,7 @@ public final class QualityEvaluator {
     public static synchronized void reloadConfig() {
         loaded = true;
         try {
-            Path dir = FMLPaths.CONFIGDIR.get().resolve("module_shop_eco");
+            Path dir = EcoPlatform.configDir().resolve("module_shop_eco");
             Files.createDirectories(dir);
             Path file = dir.resolve("quality_rules.json");
             if (Files.isRegularFile(file)) {
@@ -215,7 +214,7 @@ public final class QualityEvaluator {
             return false;
         }
         Item item = template.getItem();
-        if (!template.isComponentsPatchEmpty()
+        if (!template.getComponentsPatch().isEmpty()
                 || item instanceof PotionItem
                 || item == Items.ENCHANTED_BOOK
                 || item instanceof TippedArrowItem
@@ -453,7 +452,7 @@ public final class QualityEvaluator {
         try {
             if (!ironsChecked) {
                 ironsChecked = true;
-                if (ModList.get().isLoaded("irons_spellbooks")) {
+                if (EcoPlatform.isModLoaded("irons_spellbooks")) {
                     Class<?> regCls = Class.forName("io.redspace.ironsspellbooks.api.registry.SpellRegistry");
                     ironsGetSpellMethod = regCls.getMethod("getSpell", Identifier.class);
                     Class<?> spellCls = Class.forName("io.redspace.ironsspellbooks.api.spells.AbstractSpell");

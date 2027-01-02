@@ -20,7 +20,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -422,7 +422,7 @@ public final class ProfessionConfigScreen extends Screen {
                 bonusBps
         );
         if (this.minecraft != null && this.minecraft.getConnection() != null) {
-            ClientPacketDistributor.sendToServer(payload);
+            ClientPlayNetworking.send(payload);
         }
         onClose();
     }

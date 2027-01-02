@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class DedicatedServerSafetyTest {
     private static final List<String> FORBIDDEN_CLIENT_PREFIXES = List.of(
             "net/minecraft/client/",
-            "net/neoforged/neoforge/client/",
+            "net/fabricmc/fabric/api/client/",
             "cn/autoforged/module_shop/api/client/",
             "cn/autoforged/module_shop_eco/client/EcoClientBootstrap",
             "cn/autoforged/module_shop_eco/client/ProfessionPage",

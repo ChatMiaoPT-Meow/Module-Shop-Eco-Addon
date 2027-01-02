@@ -5,7 +5,8 @@ import cn.autoforged.module_shop_eco.EcoMod;
 import com.mojang.serialization.DataResult;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
+import cn.autoforged.module_shop.api.ModuleShopApi;
+import net.minecraft.util.datafix.DataFixTypes;
 import java.util.UUID;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -23,25 +24,33 @@ public final class EcoSavedData extends SavedData {
     public static final String DATA_NAME = "module_shop_eco";
     public static final int SCHEMA_VERSION = 1;
 
+    private static volatile MinecraftServer activeServer;
+
+    public static void setActiveServer(MinecraftServer server) {
+        activeServer = server;
+    }
+
     private static final SavedDataType<EcoSavedData> TYPE = new SavedDataType<>(
             Identifier.fromNamespaceAndPath(EcoMod.MODID, DATA_NAME),
-            level -> new EcoSavedData(),
-            level -> {
-                HolderLookup.Provider regs = Objects.requireNonNull(level, "overworld required").registryAccess();
-                return CompoundTag.CODEC.flatXmap(tag -> {
-                    try {
-                        return DataResult.success(load(tag, regs));
-                    } catch (RuntimeException ex) {
-                        return DataResult.error(() -> "Invalid module_shop_eco data: " + ex);
-                    }
-                }, data -> {
-                    try {
-                        return DataResult.success(data.save(new CompoundTag(), regs));
-                    } catch (RuntimeException ex) {
-                        return DataResult.error(() -> "Cannot encode module_shop_eco data: " + ex);
-                    }
-                });
-            });
+            EcoSavedData::new,
+            CompoundTag.CODEC.flatXmap(tag -> {
+                try {
+                    MinecraftServer srv = activeServer != null ? activeServer : ModuleShopApi.server();
+                    HolderLookup.Provider regs = srv == null ? null : srv.registryAccess();
+                    return DataResult.success(load(tag, regs));
+                } catch (RuntimeException ex) {
+                    return DataResult.error(() -> "Invalid module_shop_eco data: " + ex);
+                }
+            }, data -> {
+                try {
+                    MinecraftServer srv = activeServer != null ? activeServer : ModuleShopApi.server();
+                    HolderLookup.Provider regs = srv == null ? null : srv.registryAccess();
+                    return DataResult.success(data.save(new CompoundTag(), regs));
+                } catch (RuntimeException ex) {
+                    return DataResult.error(() -> "Cannot encode module_shop_eco data: " + ex);
+                }
+            }),
+            DataFixTypes.LEVEL);
 
     public ShopTreasury treasury;
     public final Map<String, BlackMarketBucket> blackMarket = new LinkedHashMap<>();
@@ -63,6 +72,7 @@ public final class EcoSavedData extends SavedData {
     }
 
     public static EcoSavedData get(MinecraftServer server) {
+        activeServer = server;
         return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 

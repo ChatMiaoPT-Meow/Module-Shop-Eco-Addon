@@ -10,8 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.loading.FMLPaths;
+import cn.autoforged.module_shop_eco.config.EcoPlatform;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -78,17 +77,10 @@ public final class ProfessionConfig {
                 return false;
             }
             if ("auto".equalsIgnoreCase(enableMode)) {
-                try {
-                    ModList modList = ModList.get();
-                    if (modList == null) {
-                        return false;
+                for (String modId : autoDetectMods) {
+                    if (modId != null && !modId.isBlank() && EcoPlatform.isModLoaded(modId.trim())) {
+                        return true;
                     }
-                    for (String modId : autoDetectMods) {
-                        if (modId != null && !modId.isBlank() && modList.isLoaded(modId.trim())) {
-                            return true;
-                        }
-                    }
-                } catch (Throwable ignored) {
                 }
                 return false;
             }
@@ -195,7 +187,7 @@ public final class ProfessionConfig {
     public static synchronized void reload() {
         ProfessionConfig defaults = createDefault();
         try {
-            Path dir = FMLPaths.CONFIGDIR.get().resolve("module_shop_eco");
+            Path dir = EcoPlatform.configDir().resolve("module_shop_eco");
             Files.createDirectories(dir);
             Path file = dir.resolve("professions.json");
             if (Files.isRegularFile(file)) {
@@ -222,7 +214,7 @@ public final class ProfessionConfig {
             return false;
         }
         try {
-            Path dir = FMLPaths.CONFIGDIR.get().resolve("module_shop_eco");
+            Path dir = EcoPlatform.configDir().resolve("module_shop_eco");
             Files.createDirectories(dir);
             Path file = dir.resolve("professions.json");
             Files.writeString(file, GsonHolder.GSON.toJson(instance), StandardCharsets.UTF_8);

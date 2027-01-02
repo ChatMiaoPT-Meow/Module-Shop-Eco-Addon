@@ -3,7 +3,7 @@ package cn.autoforged.module_shop_eco;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import cn.autoforged.module_shop_eco.config.EcoConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
 
 /**
@@ -12,56 +12,56 @@ import org.apache.commons.lang3.tuple.Pair;
  * <p>完整保留原 Eco 2.8.1 全部经济参数默认值，确保从独立分叉版平滑过渡后体验一致。
  */
 public final class EcoConfig {
-    public static final ModConfigSpec SPEC;
+    public static final EcoConfigSpec SPEC;
     public static final EcoConfig INSTANCE;
 
     static {
-        Pair<EcoConfig, ModConfigSpec> pair = new ModConfigSpec.Builder().configure(EcoConfig::new);
+        Pair<EcoConfig, EcoConfigSpec> pair = new EcoConfigSpec.Builder().configure(EcoConfig::new);
         INSTANCE = pair.getLeft();
         SPEC = pair.getRight();
     }
 
     // ---- [eco] 闭环国库与做市引擎 ----
-    public final ModConfigSpec.BooleanValue ecoEnabled;
-    public final ModConfigSpec.LongValue treasuryInitialReserve;
-    public final ModConfigSpec.LongValue treasuryTargetReserve;
-    public final ModConfigSpec.LongValue treasuryMinFloor;
-    public final ModConfigSpec.DoubleValue treasuryMinFactor;
-    public final ModConfigSpec.DoubleValue treasuryMaxFactor;
-    public final ModConfigSpec.DoubleValue askFloor;
-    public final ModConfigSpec.DoubleValue askCeiling;
-    public final ModConfigSpec.DoubleValue bidFloor;
-    public final ModConfigSpec.DoubleValue bidCeiling;
-    public final ModConfigSpec.DoubleValue maxBidToAskRatio;
-    public final ModConfigSpec.DoubleValue shippingToMallRatio;
-    public final ModConfigSpec.DoubleValue buybackToMallRatio;
-    public final ModConfigSpec.BooleanValue dynamicMallPricingForLimitedItems;
-    public final ModConfigSpec.IntValue blackMarketDefaultCap;
-    public final ModConfigSpec.DoubleValue blackMarketWarehouseFullRatio;
-    public final ModConfigSpec.DoubleValue blackMarketDailyDecayRatio;
-    public final ModConfigSpec.DoubleValue blackMarketScarcityDailyStep;
-    public final ModConfigSpec.DoubleValue blackMarketScarcityMaxBonus;
-    public final ModConfigSpec.ConfigValue<List<? extends String>> treasurySinkReasonPrefixes;
-    public final ModConfigSpec.ConfigValue<List<? extends String>> treasuryRefundReasonPrefixes;
-    public final ModConfigSpec.ConfigValue<String> quotaTimeZone;
+    public final EcoConfigSpec.BooleanValue ecoEnabled;
+    public final EcoConfigSpec.LongValue treasuryInitialReserve;
+    public final EcoConfigSpec.LongValue treasuryTargetReserve;
+    public final EcoConfigSpec.LongValue treasuryMinFloor;
+    public final EcoConfigSpec.DoubleValue treasuryMinFactor;
+    public final EcoConfigSpec.DoubleValue treasuryMaxFactor;
+    public final EcoConfigSpec.DoubleValue askFloor;
+    public final EcoConfigSpec.DoubleValue askCeiling;
+    public final EcoConfigSpec.DoubleValue bidFloor;
+    public final EcoConfigSpec.DoubleValue bidCeiling;
+    public final EcoConfigSpec.DoubleValue maxBidToAskRatio;
+    public final EcoConfigSpec.DoubleValue shippingToMallRatio;
+    public final EcoConfigSpec.DoubleValue buybackToMallRatio;
+    public final EcoConfigSpec.BooleanValue dynamicMallPricingForLimitedItems;
+    public final EcoConfigSpec.IntValue blackMarketDefaultCap;
+    public final EcoConfigSpec.DoubleValue blackMarketWarehouseFullRatio;
+    public final EcoConfigSpec.DoubleValue blackMarketDailyDecayRatio;
+    public final EcoConfigSpec.DoubleValue blackMarketScarcityDailyStep;
+    public final EcoConfigSpec.DoubleValue blackMarketScarcityMaxBonus;
+    public final EcoConfigSpec.ConfigValue<List<? extends String>> treasurySinkReasonPrefixes;
+    public final EcoConfigSpec.ConfigValue<List<? extends String>> treasuryRefundReasonPrefixes;
+    public final EcoConfigSpec.ConfigValue<String> quotaTimeZone;
 
     // ---- [eco_exchange] 外币单向结汇阀门 ----
-    public final ModConfigSpec.BooleanValue exchangeAllowWithdraw;
-    public final ModConfigSpec.LongValue playerDailyExchangeCap;
-    public final ModConfigSpec.LongValue globalDailyFxCap;
-    public final ModConfigSpec.DoubleValue treasuryDailyFxShare;
+    public final EcoConfigSpec.BooleanValue exchangeAllowWithdraw;
+    public final EcoConfigSpec.LongValue playerDailyExchangeCap;
+    public final EcoConfigSpec.LongValue globalDailyFxCap;
+    public final EcoConfigSpec.DoubleValue treasuryDailyFxShare;
 
     // ---- [eco_professions] 职业专精与专注点 ----
-    public final ModConfigSpec.BooleanValue professionsEnabled;
-    public final ModConfigSpec.IntValue dailyFocusRestore;
-    public final ModConfigSpec.IntValue maxFocusCap;
-    public final ModConfigSpec.DoubleValue baseFocusCostPerItem;
-    public final ModConfigSpec.DoubleValue maxProfessionPriceBonus;
-    public final ModConfigSpec.DoubleValue scarcityBonusMax;
-    public final ModConfigSpec.BooleanValue qualityBonusEnabled;
-    public final ModConfigSpec.IntValue combatGrinderKillThreshold;
+    public final EcoConfigSpec.BooleanValue professionsEnabled;
+    public final EcoConfigSpec.IntValue dailyFocusRestore;
+    public final EcoConfigSpec.IntValue maxFocusCap;
+    public final EcoConfigSpec.DoubleValue baseFocusCostPerItem;
+    public final EcoConfigSpec.DoubleValue maxProfessionPriceBonus;
+    public final EcoConfigSpec.DoubleValue scarcityBonusMax;
+    public final EcoConfigSpec.BooleanValue qualityBonusEnabled;
+    public final EcoConfigSpec.IntValue combatGrinderKillThreshold;
 
-    private EcoConfig(ModConfigSpec.Builder builder) {
+    private EcoConfig(EcoConfigSpec.Builder builder) {
         builder.push("eco");
         ecoEnabled = builder.comment("是否启用阿尔比恩式官方做市商与闭环总钱箱机制")
                 .define("enabled", true);

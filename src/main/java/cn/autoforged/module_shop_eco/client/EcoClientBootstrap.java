@@ -3,39 +3,30 @@ package cn.autoforged.module_shop_eco.client;
 import cn.autoforged.module_shop.api.client.AdminExtensions;
 import cn.autoforged.module_shop.api.client.HomeWidgets;
 import cn.autoforged.module_shop.api.client.ShopModules;
-import cn.autoforged.module_shop_eco.EcoMod;
 import cn.autoforged.module_shop_eco.network.EcoActionPayload;
+import cn.autoforged.module_shop_eco.network.EcoSnapshotPayload;
 import java.util.EnumSet;
 import java.util.Locale;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
- * 严格仅客户端加载的 UI 注册、断线清理与客户端辅助工具（绝不被服务端类引用）。
+ * 严格仅客户端加载的 Fabric 26.3 UI 注册、断线清理与客户端辅助工具（绝不被服务端类引用）。
  */
-@EventBusSubscriber(modid = EcoMod.MODID, value = Dist.CLIENT)
-public final class EcoClientBootstrap {
+public final class EcoClientBootstrap implements ClientModInitializer {
     private static volatile boolean uiInstalled;
 
-    private EcoClientBootstrap() {
-    }
-
-    @SubscribeEvent
-    public static void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(EcoClientBootstrap::registerUi);
-    }
-
-    @SubscribeEvent
-    public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        EcoClientState.reset();
+    @Override
+    public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(EcoSnapshotPayload.TYPE,
+                (payload, ctx) -> EcoClientState.applySnapshot(payload));
+        registerUi();
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> EcoClientState.reset());
     }
 
     private static synchronized void registerUi() {
@@ -60,13 +51,13 @@ public final class EcoClientBootstrap {
 
     public static void sendToggleFocus() {
         if (Minecraft.getInstance().getConnection() != null) {
-            ClientPacketDistributor.sendToServer(EcoActionPayload.simple(EcoActionPayload.Action.TOGGLE_FOCUS));
+            ClientPlayNetworking.send(EcoActionPayload.simple(EcoActionPayload.Action.TOGGLE_FOCUS));
         }
     }
 
     public static void requestSync() {
         if (Minecraft.getInstance().getConnection() != null) {
-            ClientPacketDistributor.sendToServer(EcoActionPayload.simple(EcoActionPayload.Action.REQUEST_SYNC));
+            ClientPlayNetworking.send(EcoActionPayload.simple(EcoActionPayload.Action.REQUEST_SYNC));
         }
     }
 

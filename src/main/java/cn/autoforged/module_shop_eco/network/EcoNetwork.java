@@ -2,7 +2,6 @@ package cn.autoforged.module_shop_eco.network;
 
 import cn.autoforged.module_shop.api.ModuleShopApi;
 import cn.autoforged.module_shop_eco.EcoConfig;
-import cn.autoforged.module_shop_eco.client.EcoClientState;
 import cn.autoforged.module_shop_eco.data.BlackMarketBucket;
 import cn.autoforged.module_shop_eco.data.EcoSavedData;
 import cn.autoforged.module_shop_eco.data.PlayerProfessionProfile;
@@ -22,8 +21,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 
 /**
  * Module-Shop: Eco 独立网络层（与主模组完全解耦）。
@@ -41,16 +40,13 @@ public final class EcoNetwork {
         );
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        var r = event.registrar("1");
-        r.playToClient(EcoSnapshotPayload.TYPE, jsonCodec(EcoSnapshotPayload.class, 262_144),
-                (payload, ctx) -> ctx.enqueueWork(() -> EcoClientState.applySnapshot(payload)));
-        r.playToServer(EcoActionPayload.TYPE, jsonCodec(EcoActionPayload.class, 65_536),
-                (payload, ctx) -> ctx.enqueueWork(() -> {
-                    if (ctx.player() instanceof ServerPlayer sp) {
-                        handleAction(sp, payload);
-                    }
-                }));
+    public static void registerCommon() {
+        PayloadTypeRegistry.clientboundPlay().register(
+                EcoSnapshotPayload.TYPE, jsonCodec(EcoSnapshotPayload.class, 262_144));
+        PayloadTypeRegistry.serverboundPlay().register(
+                EcoActionPayload.TYPE, jsonCodec(EcoActionPayload.class, 65_536));
+        ServerPlayNetworking.registerGlobalReceiver(EcoActionPayload.TYPE,
+                (payload, ctx) -> handleAction(ctx.player(), payload));
     }
 
     public static void syncPlayer(ServerPlayer player) {
@@ -58,7 +54,7 @@ public final class EcoNetwork {
             return;
         }
         EcoSnapshotPayload snapshot = buildSnapshot(player);
-        PacketDistributor.sendToPlayer(player, snapshot);
+        ServerPlayNetworking.send(player, snapshot);
     }
 
     public static void syncAll(MinecraftServer server) {

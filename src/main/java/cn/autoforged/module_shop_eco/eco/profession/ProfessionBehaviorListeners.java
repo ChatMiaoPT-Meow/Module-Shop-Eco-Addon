@@ -1,32 +1,41 @@
 package cn.autoforged.module_shop_eco.eco.profession;
 
 import cn.autoforged.module_shop_eco.EcoConfig;
-import cn.autoforged.module_shop_eco.EcoMod;
+import cn.autoforged.module_shop_eco.config.EcoPlatform;
 import cn.autoforged.module_shop_eco.eco.quality.QualityEvaluator;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.TamableAnimal;
@@ -41,6 +50,7 @@ import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.Npc;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AbstractFurnaceMenu;
@@ -78,39 +88,20 @@ import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.block.SugarCaneBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.Event;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.PlayLevelSoundEvent;
-import net.neoforged.neoforge.event.brewing.PlayerBrewedPotionEvent;
-import net.neoforged.neoforge.event.brewing.PotionBrewEvent;
-import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
-import net.neoforged.neoforge.event.entity.living.BabyEntitySpawnEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.entity.player.ItemFishedEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerXpEvent;
-import net.neoforged.neoforge.event.level.BlockDropsEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 八大职业真人行为检测与防刷过滤监听器（纯 NeoForge 服务端事件，100% 软联动，零第三方模组编译期依赖）。
+ * 八大职业真人行为检测与防刷过滤监听器（纯 Fabric API 服务端事件，100% 软联动，零 Mixin、零第三方模组编译期依赖）。
  */
-@EventBusSubscriber(modid = EcoMod.MODID)
 public final class ProfessionBehaviorListeners {
     private static final Logger LOG = LoggerFactory.getLogger("module_shop_eco/listeners");
     private static final String FRESH_BREW_MARKER = "ms_eco_fresh_brew";
@@ -122,35 +113,64 @@ public final class ProfessionBehaviorListeners {
     private static final List<PendingRightClickCheck> PENDING_RIGHT_CLICKS = new ArrayList<>();
 
     private static final Map<UUID, TrackedMenuSession> OPEN_MENUS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> LAST_OPEN_MENU_ID = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> ENCHANT_LAST_XP_LEVEL = new ConcurrentHashMap<>();
     private static final Map<UUID, RecentCookingBlockClick> RECENT_COOKING_BLOCK_CLICKS = new ConcurrentHashMap<>();
     private static final Map<Class<?>, List<String>> CLASS_HIERARCHY_CACHE = new ConcurrentHashMap<>();
 
     private static final Map<UUID, Long> LAST_FISH_AWARD_TICK = new ConcurrentHashMap<>();
-    private static final Map<UUID, Long> RECENT_BOBBER_RETRIEVE_SOUND_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, RecentBreedFeed> RECENT_BREED_FEED = new ConcurrentHashMap<>();
+    private static final Set<UUID> CREDITED_BABIES = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> COUNTED_FORAGE_DROPS = ConcurrentHashMap.newKeySet();
 
     private static final List<PendingBarrelTapWatch> PENDING_TAP_WATCHES = new ArrayList<>();
+    private static final List<WatchedBrewingStand> WATCHED_BREWING_STANDS = new ArrayList<>();
 
+    private static volatile boolean registered;
     private static volatile boolean optionalHooksRegistered;
 
     private ProfessionBehaviorListeners() {
+    }
+
+    public static synchronized void register() {
+        if (registered) {
+            return;
+        }
+        registered = true;
+        ServerLivingEntityEvents.AFTER_DEATH.register(ProfessionBehaviorListeners::onLivingDeath);
+        PlayerBlockBreakEvents.AFTER.register(ProfessionBehaviorListeners::onBlockBreak);
+        UseEntityCallback.EVENT.register(ProfessionBehaviorListeners::onEntityInteract);
+        UseBlockCallback.EVENT.register(ProfessionBehaviorListeners::onRightClickBlockPre);
+        ServerEntityEvents.ENTITY_LOAD.register(ProfessionBehaviorListeners::onEntityLoad);
+        ServerEntityEvents.ENTITY_UNLOAD.register(ProfessionBehaviorListeners::onEntityUnload);
+        ServerTickEvents.END_SERVER_TICK.register(ProfessionBehaviorListeners::onServerTickPost);
     }
 
     public static void clearTransientCaches() {
         COMBAT_REGION_KILLS.clear();
         MILK_COOLDOWN.clear();
         OPEN_MENUS.clear();
+        LAST_OPEN_MENU_ID.clear();
+        ENCHANT_LAST_XP_LEVEL.clear();
         RECENT_COOKING_BLOCK_CLICKS.clear();
         LAST_FISH_AWARD_TICK.clear();
-        RECENT_BOBBER_RETRIEVE_SOUND_TICK.clear();
+        RECENT_BREED_FEED.clear();
+        CREDITED_BABIES.clear();
+        COUNTED_FORAGE_DROPS.clear();
         synchronized (PENDING_RIGHT_CLICKS) {
             PENDING_RIGHT_CLICKS.clear();
         }
         synchronized (PENDING_TAP_WATCHES) {
             PENDING_TAP_WATCHES.clear();
         }
+        synchronized (WATCHED_BREWING_STANDS) {
+            WATCHED_BREWING_STANDS.clear();
+        }
     }
 
     private record RecentCookingBlockClick(String blockId, BlockPos pos, long gameTime) {}
+
+    private record RecentBreedFeed(EntityType<?> entityType, BlockPos pos, long gameTime) {}
 
     private static List<String> collectHierarchyNames(Class<?> cls) {
         return CLASS_HIERARCHY_CACHE.computeIfAbsent(cls, c -> {
@@ -207,6 +227,7 @@ public final class ProfessionBehaviorListeners {
         Map<String, Integer> playerOutputsSnapshot;
         ItemStack anvilIn0 = ItemStack.EMPTY;
         ItemStack anvilIn1 = ItemStack.EMPTY;
+        int furnaceOutCount;
 
         TrackedMenuSession(int containerId, String mode, String blockId, Map<String, Integer> snapshot) {
             this.containerId = containerId;
@@ -234,76 +255,35 @@ public final class ProfessionBehaviorListeners {
         }
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static final class WatchedBrewingStand {
+        final ServerLevel level;
+        final BlockPos pos;
+        int lastBrewTime;
+        int ticksRemaining;
+
+        WatchedBrewingStand(ServerLevel level, BlockPos pos, int lastBrewTime) {
+            this.level = level;
+            this.pos = pos;
+            this.lastBrewTime = lastBrewTime;
+            this.ticksRemaining = 500;
+        }
+    }
+
     public static synchronized void registerOptionalModHooks() {
         if (optionalHooksRegistered) {
             return;
         }
         optionalHooksRegistered = true;
-        try {
-            if (ModList.get().isLoaded("irons_spellbooks")) {
-                Class<? extends Event> inscribeCls = (Class<? extends Event>) Class.forName(
-                        "io.redspace.ironsspellbooks.api.events.InscribeSpellEvent");
-                Method getEntity = inscribeCls.getMethod("getEntity");
-                Method getSpellData = inscribeCls.getMethod("getSpellData");
-                NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, (Class) inscribeCls, event -> {
-                    try {
-                        if (event instanceof net.neoforged.bus.api.ICancellableEvent c && c.isCanceled()) {
-                            return;
-                        }
-                        Object playerObj = getEntity.invoke(event);
-                        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(playerObj instanceof Entity e ? e : null);
-                        if (sp == null) {
-                            return;
-                        }
-                        Object spellData = getSpellData.invoke(event);
-                        long xp = computeIronsSpellDataXp(spellData);
-                        ProfessionManager.grantXp(sp, ProfessionConfig.ARCHMAGE, xp, "inscribe");
-                    } catch (Throwable ignored) {
-                    }
-                });
-                LOG.info("[ModuleShop-Eco] 已软联动挂载 Iron's Spellbooks 卷轴抄写事件（魔导师）");
-            }
-        } catch (Throwable ex) {
-            LOG.warn("[ModuleShop-Eco] 软联动挂载可选魔法事件跳过：{}", ex.toString());
+        if (EcoPlatform.isModLoaded("irons_spellbooks")) {
+            LOG.info("[ModuleShop-Eco] 检测到 irons_spellbooks（Fabric 环境无 NeoForge 总线，使用通用容器与坩埚监听）");
         }
     }
 
-    private static long computeIronsSpellDataXp(Object spellData) {
-        if (spellData == null) {
-            return 18L;
-        }
-        try {
-            Method getRarity = spellData.getClass().getMethod("getRarity");
-            Method getLevel = spellData.getClass().getMethod("getLevel");
-            Object rarity = getRarity.invoke(spellData);
-            int lv = Math.max(1, (Integer) getLevel.invoke(spellData));
-            long base = 15L;
-            if (rarity instanceof Enum<?> e) {
-                base = switch (e.name()) {
-                    case "UNCOMMON" -> 24L;
-                    case "RARE" -> 38L;
-                    case "EPIC" -> 60L;
-                    case "LEGENDARY" -> 95L;
-                    default -> 15L;
-                };
-            }
-            return base + (lv - 1) * 4L;
-        } catch (Throwable ignored) {
-            return 18L;
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onLivingDeath(LivingDeathEvent event) {
-        if (event.isCanceled() || !ProfessionManager.isEnabled()) {
+    private static void onLivingDeath(LivingEntity victim, DamageSource source) {
+        if (!ProfessionManager.isEnabled() || victim == null || victim.level().isClientSide() || source == null) {
             return;
         }
-        LivingEntity victim = event.getEntity();
-        if (victim == null || victim.level().isClientSide()) {
-            return;
-        }
-        ServerPlayer killer = resolveRealPlayerAttacker(event.getSource().getEntity(), event.getSource().getDirectEntity());
+        ServerPlayer killer = resolveRealPlayerAttacker(source.getEntity(), source.getDirectEntity());
         if (killer == null) {
             return;
         }
@@ -368,6 +348,12 @@ public final class ProfessionBehaviorListeners {
             lastCombatCleanupMinute = nowMinute;
             String suffix = "|" + nowMinute;
             COMBAT_REGION_KILLS.keySet().removeIf(k -> !k.endsWith(suffix));
+            if (CREDITED_BABIES.size() > 1024) {
+                CREDITED_BABIES.clear();
+            }
+            if (COUNTED_FORAGE_DROPS.size() > 1024) {
+                COUNTED_FORAGE_DROPS.clear();
+            }
         }
         int rx = (pos.getX() >> 4) / 3;
         int rz = (pos.getZ() >> 4) / 3;
@@ -408,7 +394,7 @@ public final class ProfessionBehaviorListeners {
         Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         String ns = id != null ? id.getNamespace() : "";
         String path = id != null ? id.getPath() : "";
-        boolean fidaLoaded = ModList.get().isLoaded("flavor_immersed_daily_argo");
+        boolean fidaLoaded = EcoPlatform.isModLoaded("flavor_immersed_daily_argo");
         return ProfessionOutputFilter.isAdultButcherLivestockId(
                 ns, path, entity instanceof Animal, fidaLoaded);
     }
@@ -422,54 +408,6 @@ public final class ProfessionBehaviorListeners {
         String path = id != null ? id.getPath() : "";
         return ProfessionOutputFilter.isBreedableLivestockId(
                 ns, path, entity instanceof Animal);
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onPlayerLevelChange(PlayerXpEvent.LevelChange event) {
-        if (event.isCanceled() || event.getLevels() >= 0 || !ProfessionManager.isEnabled()) {
-            return;
-        }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getEntity());
-        if (sp == null) {
-            return;
-        }
-        if (sp.containerMenu instanceof EnchantmentMenu) {
-            int tier = Math.min(3, Math.max(1, -event.getLevels()));
-            long xp = switch (tier) {
-                case 1 -> 12L;
-                case 2 -> 28L;
-                default -> 55L;
-            };
-            ProfessionManager.grantXp(sp, ProfessionConfig.ENCHANTING, xp, "enchant_table");
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onPotionBrewPost(PotionBrewEvent.Post event) {
-        if (!ProfessionManager.isEnabled()) {
-            return;
-        }
-        for (int i = 0; i < Math.min(3, event.getLength()); i++) {
-            ItemStack stack = event.getItem(i);
-            if (!stack.isEmpty() && stack.getItem() instanceof PotionItem && !isPlainWaterBottle(stack)) {
-                markFreshBrewedPotion(stack);
-            }
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onPlayerBrewedPotion(PlayerBrewedPotionEvent event) {
-        if (!ProfessionManager.isEnabled()) {
-            return;
-        }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getEntity());
-        ItemStack stack = event.getStack();
-        if (sp == null || stack == null || stack.isEmpty()) {
-            return;
-        }
-        if (consumeFreshBrewedMarker(stack) && !isPlainWaterBottle(stack)) {
-            ProfessionManager.grantXp(sp, ProfessionConfig.BREWING, 18L * Math.max(1, stack.getCount()), "brewing_stand");
-        }
     }
 
     private static boolean isPlainWaterBottle(ItemStack stack) {
@@ -488,6 +426,9 @@ public final class ProfessionBehaviorListeners {
     }
 
     private static boolean consumeFreshBrewedMarker(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
         CustomData cd = stack.get(DataComponents.CUSTOM_DATA);
         if (cd == null || cd.isEmpty()) {
             return false;
@@ -503,17 +444,6 @@ public final class ProfessionBehaviorListeners {
             stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
         }
         return true;
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onBlockPlaced(BlockEvent.EntityPlaceEvent event) {
-        if (event.isCanceled() || !(event.getLevel() instanceof Level level) || level.isClientSide()) {
-            return;
-        }
-        Block block = event.getPlacedBlock().getBlock();
-        if (isPlaceTrackablePlant(block) || isHangingFruitBlock(block) || isForageableGrassBlock(block)) {
-            PlacedBlockTracker.markPlaced(level, event.getPos());
-        }
     }
 
     private static boolean isPlaceTrackablePlant(Block block) {
@@ -549,17 +479,14 @@ public final class ProfessionBehaviorListeners {
                 && (path.endsWith("_seeds") || path.endsWith("_seed") || path.contains("shepherds_purse"));
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onBlockBreak(BreakBlockEvent event) {
-        if (event.isCanceled() || !ProfessionManager.isEnabled() || !(event.getLevel() instanceof ServerLevel level)) {
+    private static void onBlockBreak(Level world, Player player, BlockPos pos, BlockState state, BlockEntity blockEntity) {
+        if (!ProfessionManager.isEnabled() || !(world instanceof ServerLevel level)) {
             return;
         }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getPlayer());
+        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(player);
         if (sp == null) {
             return;
         }
-        BlockPos pos = event.getPos();
-        BlockState state = event.getState();
         Block block = state.getBlock();
 
         if (isPlaceTrackablePlant(block)) {
@@ -583,6 +510,22 @@ public final class ProfessionBehaviorListeners {
             return;
         }
 
+        if (isForageableGrassBlock(block)) {
+            if (PlacedBlockTracker.consumeIfPlayerPlaced(level, pos)) {
+                return;
+            }
+            List<ItemEntity> nearby = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(2.0D));
+            for (ItemEntity ie : nearby) {
+                if (ie.getAge() <= 2
+                        && isForageableSeedOrCropDrop(ie.getItem())
+                        && COUNTED_FORAGE_DROPS.add(ie.getUUID())) {
+                    ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 2L, "forage_seeds");
+                    break;
+                }
+            }
+            return;
+        }
+
         if (block instanceof CropBlock crop && crop.isMaxAge(state)) {
             ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 4L, "harvest_crop");
         } else if (block instanceof NetherWartBlock && state.getValue(NetherWartBlock.AGE) >= NetherWartBlock.MAX_AGE) {
@@ -594,52 +537,15 @@ public final class ProfessionBehaviorListeners {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onBlockDrops(BlockDropsEvent event) {
-        if (event.isCanceled() || !ProfessionManager.isEnabled() || !(event.getLevel() instanceof ServerLevel level)) {
-            return;
+    private static InteractionResult onEntityInteract(Player player, Level world, InteractionHand hand, Entity target, EntityHitResult hitResult) {
+        if (world.isClientSide() || !ProfessionManager.isEnabled()) {
+            return InteractionResult.PASS;
         }
-        BlockState state = event.getState();
-        if (!isForageableGrassBlock(state.getBlock())) {
-            return;
+        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(player);
+        if (sp == null || target == null) {
+            return InteractionResult.PASS;
         }
-        if (PlacedBlockTracker.consumeIfPlayerPlaced(level, event.getPos())) {
-            return;
-        }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getBreaker());
-        if (sp == null) {
-            return;
-        }
-        boolean hasSeedOrCrop = event.getDrops().stream()
-                .map(ItemEntity::getItem)
-                .anyMatch(ProfessionBehaviorListeners::isForageableSeedOrCropDrop);
-        if (hasSeedOrCrop) {
-            ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 2L, "forage_seeds");
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onBabySpawn(BabyEntitySpawnEvent event) {
-        if (event.isCanceled() || !ProfessionManager.isEnabled()) {
-            return;
-        }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getCausedByPlayer());
-        if (sp != null && isBreedableLivestock(event.getParentA())) {
-            ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 12L, "breed_animal");
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        if (event.isCanceled() || event.getLevel().isClientSide() || !ProfessionManager.isEnabled()) {
-            return;
-        }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getEntity());
-        if (sp == null) {
-            return;
-        }
-        ItemStack held = event.getItemStack();
-        Entity target = event.getTarget();
+        ItemStack held = sp.getItemInHand(hand);
 
         if (held.getItem() instanceof ShearsItem) {
             if ((target instanceof Sheep sheep && sheep.readyForShearing())
@@ -647,35 +553,77 @@ public final class ProfessionBehaviorListeners {
                     || (target instanceof SnowGolem golem && golem.readyForShearing())) {
                 ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 6L, "shear");
             }
-            return;
+            return InteractionResult.PASS;
         }
 
         if (held.is(Items.BUCKET) && (target instanceof Cow || target instanceof Goat) && !((Animal) target).isBaby()) {
-            long nowTick = event.getLevel().getGameTime();
+            long nowTick = world.getGameTime();
             Long until = MILK_COOLDOWN.get(target.getUUID());
             if (until == null || nowTick >= until) {
                 MILK_COOLDOWN.put(target.getUUID(), nowTick + 6000L);
                 ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 5L, "milk");
             }
+            return InteractionResult.PASS;
+        }
+
+        if (target instanceof Animal animal && !animal.isBaby() && isBreedableLivestock(animal) && animal.isFood(held)) {
+            RECENT_BREED_FEED.put(sp.getUUID(), new RecentBreedFeed(animal.getType(), animal.blockPosition().immutable(), world.getGameTime()));
+        }
+        return InteractionResult.PASS;
+    }
+
+    private static void onEntityLoad(Entity entity, ServerLevel level) {
+        if (!ProfessionManager.isEnabled() || !(entity instanceof Animal baby) || !baby.isBaby() || !isBreedableLivestock(baby)) {
+            return;
+        }
+        if (baby.tickCount > 2 || !CREDITED_BABIES.add(baby.getUUID())) {
+            return;
+        }
+        long now = level.getGameTime();
+        for (ServerPlayer sp : level.players()) {
+            if (RealPlayerGuard.asRealSurvivalPlayer(sp) == null) {
+                continue;
+            }
+            RecentBreedFeed feed = RECENT_BREED_FEED.get(sp.getUUID());
+            if (feed == null || feed.entityType() != baby.getType()) {
+                continue;
+            }
+            if (Math.abs(now - feed.gameTime()) <= 200L && baby.blockPosition().distSqr(feed.pos()) <= 256.0D) {
+                ProfessionManager.grantXp(sp, ProfessionConfig.FARMING, 12L, "breed_animal");
+                return;
+            }
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onRightClickBlockPre(PlayerInteractEvent.RightClickBlock event) {
-        if (event.isCanceled() || !(event.getLevel() instanceof ServerLevel level) || !ProfessionManager.isEnabled()) {
-            return;
+    private static InteractionResult onRightClickBlockPre(Player player, Level world, InteractionHand hand, BlockHitResult hitResult) {
+        if (!(world instanceof ServerLevel level) || !ProfessionManager.isEnabled() || hitResult == null) {
+            return InteractionResult.PASS;
         }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getEntity());
+        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(player);
         if (sp == null) {
-            return;
+            return InteractionResult.PASS;
         }
-        BlockPos pos = event.getPos().immutable();
+        BlockPos pos = hitResult.getBlockPos().immutable();
         BlockState state = level.getBlockState(pos);
+        ItemStack heldStack = sp.getItemInHand(hand);
+
+        // Anti-exploit placed-block tracking for natural plants/fruit/grass
+        if (heldStack.getItem() instanceof BlockItem blockItem) {
+            Block placingBlock = blockItem.getBlock();
+            if (isPlaceTrackablePlant(placingBlock) || isHangingFruitBlock(placingBlock) || isForageableGrassBlock(placingBlock)) {
+                BlockPos targetPos = state.canBeReplaced() ? pos : pos.relative(hitResult.getDirection());
+                if (level.getBlockState(targetPos).canBeReplaced()) {
+                    PlacedBlockTracker.markPlaced(level, targetPos);
+                }
+            }
+        }
+
         Identifier blockKey = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         String blockId = blockKey == null ? "" : blockKey.toString();
 
         if ("minecraft:brewing_stand".equals(blockId)) {
-            consumeFreshBrewedMarker(event.getItemStack());
+            consumeFreshBrewedMarker(heldStack);
+            watchBrewingStand(level, pos);
         }
 
         ProfessionConfig cfg = ProfessionConfig.get();
@@ -692,17 +640,16 @@ public final class ProfessionBehaviorListeners {
 
         int maturityBefore = extractMaturityScore(state);
         int honeyBefore = state.hasProperty(BeehiveBlock.HONEY_LEVEL) ? state.getValue(BeehiveBlock.HONEY_LEVEL) : -1;
-        boolean shakerHadResult = hasTavernShakerResult(event.getItemStack());
+        boolean shakerHadResult = hasTavernShakerResult(heldStack);
         boolean isHangingFruit = isHangingFruitBlock(state.getBlock());
 
-        ItemStack heldStack = event.getItemStack();
         Map<BlockPos, String> areaHarvestTargets = collectAreaHarvestTargets(level, pos, heldStack);
         List<BlockPos> stickFruitTargets = collectStickFruitTargets(level, pos, state, heldStack);
 
         if (!isCooking && !isBartending && !isAlchCauldron && !isHangingFruit
                 && maturityBefore < 100 && honeyBefore < 5
                 && areaHarvestTargets.isEmpty() && stickFruitTargets.isEmpty()) {
-            return;
+            return InteractionResult.PASS;
         }
 
         Map<String, Integer> bagSnap = (isCooking || isBartending || isAlchCauldron)
@@ -718,6 +665,57 @@ public final class ProfessionBehaviorListeners {
                     isHangingFruit, shakerHadResult, bagSnap, dropsBefore,
                     areaHarvestTargets, stickFruitTargets
             ));
+        }
+        return InteractionResult.PASS;
+    }
+
+    private static void watchBrewingStand(ServerLevel level, BlockPos pos) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof BrewingStandBlockEntity)) {
+            return;
+        }
+        int brewTime = be.saveWithoutMetadata(level.registryAccess()).getIntOr("BrewTime", 0);
+        synchronized (WATCHED_BREWING_STANDS) {
+            for (WatchedBrewingStand w : WATCHED_BREWING_STANDS) {
+                if (w.level == level && w.pos.equals(pos)) {
+                    w.ticksRemaining = Math.max(w.ticksRemaining, 500);
+                    return;
+                }
+            }
+            WATCHED_BREWING_STANDS.add(new WatchedBrewingStand(level, pos.immutable(), brewTime));
+        }
+    }
+
+    private static void processWatchedBrewingStands() {
+        synchronized (WATCHED_BREWING_STANDS) {
+            if (WATCHED_BREWING_STANDS.isEmpty()) {
+                return;
+            }
+            Iterator<WatchedBrewingStand> it = WATCHED_BREWING_STANDS.iterator();
+            while (it.hasNext()) {
+                WatchedBrewingStand watch = it.next();
+                watch.ticksRemaining--;
+                BlockEntity be = watch.level.getBlockEntity(watch.pos);
+                if (!(be instanceof BrewingStandBlockEntity stand)) {
+                    it.remove();
+                    continue;
+                }
+                int curBrewTime = stand.saveWithoutMetadata(watch.level.registryAccess()).getIntOr("BrewTime", 0);
+                if (curBrewTime > 0) {
+                    watch.ticksRemaining = Math.max(watch.ticksRemaining, 440);
+                } else if (watch.lastBrewTime > 0) {
+                    for (int i = 0; i < 3; i++) {
+                        ItemStack stack = stand.getItem(i);
+                        if (!stack.isEmpty() && stack.getItem() instanceof PotionItem && !isPlainWaterBottle(stack)) {
+                            markFreshBrewedPotion(stack);
+                        }
+                    }
+                }
+                watch.lastBrewTime = curBrewTime;
+                if (watch.ticksRemaining <= 0) {
+                    it.remove();
+                }
+            }
         }
     }
 
@@ -885,39 +883,22 @@ public final class ProfessionBehaviorListeners {
         return -1;
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onItemSmelted(PlayerEvent.ItemSmeltedEvent event) {
-        if (!ProfessionManager.isEnabled()) {
-            return;
-        }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getEntity());
-        ItemStack smelted = event.getSmelting();
-        if (sp == null || smelted == null || smelted.isEmpty() || QualityEvaluator.isRejectedWaste(smelted)) {
-            return;
-        }
-        if (ProfessionConfig.COOKING.equals(ProfessionManager.matchProfessionForOutput(smelted))
-                && isEligibleCookedDishForXp(smelted)) {
-            ProfessionManager.grantXp(sp, ProfessionConfig.COOKING, 6L * Math.max(1, smelted.getCount()), "smelt_cook");
-        }
-    }
-
-    @SubscribeEvent
-    public static void onContainerOpen(PlayerContainerEvent.Open event) {
-        if (!ProfessionManager.isEnabled()) {
-            return;
-        }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getEntity());
-        if (sp == null) {
-            return;
-        }
-        AbstractContainerMenu menu = event.getContainer();
+    private static void onTrackedMenuOpened(ServerPlayer sp, AbstractContainerMenu menu) {
         if (menu instanceof BrewingStandMenu) {
             for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
                 consumeFreshBrewedMarker(sp.getInventory().getItem(i));
             }
+            OPEN_MENUS.put(sp.getUUID(), new TrackedMenuSession(menu.containerId, "brewing", "minecraft:brewing_stand", Map.of()));
             return;
         }
         if (menu instanceof AbstractFurnaceMenu) {
+            TrackedMenuSession sess = new TrackedMenuSession(menu.containerId, "furnace", "minecraft:furnace", snapshotPlayerItems(sp));
+            sess.furnaceOutCount = menu.slots.size() > 2 ? menu.slots.get(2).getItem().getCount() : 0;
+            OPEN_MENUS.put(sp.getUUID(), sess);
+            return;
+        }
+        if (menu instanceof EnchantmentMenu) {
+            ENCHANT_LAST_XP_LEVEL.put(sp.getUUID(), sp.experienceLevel);
             return;
         }
         String menuCls = menu.getClass().getName();
@@ -953,16 +934,6 @@ public final class ProfessionBehaviorListeners {
                 menu.containerId, "cooking", recentClick.blockId(), baseline));
     }
 
-    @SubscribeEvent
-    public static void onContainerClose(PlayerContainerEvent.Close event) {
-        if (event.getEntity() instanceof ServerPlayer sp) {
-            TrackedMenuSession sess = OPEN_MENUS.remove(sp.getUUID());
-            if (sess != null && "cooking".equals(sess.mode)) {
-                settleMenuCookingDelta(sp, sess);
-            }
-        }
-    }
-
     private static void settleMenuCookingDelta(ServerPlayer sp, TrackedMenuSession sess) {
         Map<String, Integer> now = snapshotPlayerItems(sp);
         int gainedDishes = ProfessionOutputFilter.advanceHighWaterCookDelta(sess.playerOutputsSnapshot, now);
@@ -971,51 +942,61 @@ public final class ProfessionBehaviorListeners {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onVanillaItemFished(ItemFishedEvent event) {
-        if (event.isCanceled() || !ProfessionManager.isEnabled()) {
-            return;
+    private static void settleFurnaceSmeltDelta(ServerPlayer sp, TrackedMenuSession sess, AbstractFurnaceMenu menu) {
+        int curOut = (menu != null && menu.slots.size() > 2) ? menu.slots.get(2).getItem().getCount() : 0;
+        boolean hadOutputOrDropped = sess.furnaceOutCount > 0 || curOut < sess.furnaceOutCount;
+        sess.furnaceOutCount = curOut;
+        Map<String, Integer> now = snapshotPlayerItems(sp);
+        int gainedDishes = ProfessionOutputFilter.advanceHighWaterCookDelta(sess.playerOutputsSnapshot, now);
+        if (gainedDishes > 0 && hadOutputOrDropped) {
+            ProfessionManager.grantXp(sp, ProfessionConfig.COOKING, 6L * Math.min(64, gainedDishes), "smelt_cook");
         }
-        ServerPlayer sp = RealPlayerGuard.asRealSurvivalPlayer(event.getEntity());
-        if (sp == null) {
-            return;
-        }
-        NonNullList<ItemStack> drops = event.getDrops();
-        if (drops == null || drops.isEmpty()) {
-            return;
-        }
-        awardFishingOncePerTick(sp, 18L);
     }
 
-    @SubscribeEvent
-    public static void onPlaySoundAtPos(PlayLevelSoundEvent.AtPosition event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || event.getSound() == null || !ProfessionManager.isEnabled()) {
-            return;
-        }
-        if (event.getSound().value() == SoundEvents.FISHING_BOBBER_RETRIEVE) {
-            var pos = event.getPosition();
-            for (ServerPlayer sp : level.players()) {
-                if (RealPlayerGuard.asRealSurvivalPlayer(sp) != null && sp.distanceToSqr(pos) <= 4.0D) {
-                    RECENT_BOBBER_RETRIEVE_SOUND_TICK.put(sp.getUUID(), level.getGameTime());
-                }
+    private static void settleBrewedPotionsInPlayerBag(ServerPlayer sp) {
+        for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
+            ItemStack stack = sp.getInventory().getItem(i);
+            if (!stack.isEmpty() && consumeFreshBrewedMarker(stack) && !isPlainWaterBottle(stack)) {
+                ProfessionManager.grantXp(sp, ProfessionConfig.BREWING, 18L * Math.max(1, stack.getCount()), "brewing_stand");
             }
         }
+        ItemStack carried = sp.containerMenu != null ? sp.containerMenu.getCarried() : ItemStack.EMPTY;
+        if (!carried.isEmpty() && consumeFreshBrewedMarker(carried) && !isPlainWaterBottle(carried)) {
+            ProfessionManager.grantXp(sp, ProfessionConfig.BREWING, 18L * Math.max(1, carried.getCount()), "brewing_stand");
+        }
     }
 
-    @SubscribeEvent
-    public static void onEntityLeaveLevel(EntityLeaveLevelEvent event) {
-        if (event.getLevel().isClientSide() || !(event.getLevel() instanceof ServerLevel level) || !ProfessionManager.isEnabled()) {
+    private static void onEntityUnload(Entity entity, ServerLevel level) {
+        if (!ProfessionManager.isEnabled() || entity == null) {
             return;
         }
-        Entity entity = event.getEntity();
+        Identifier typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        String typeId = typeKey != null ? typeKey.toString() : "";
         String cls = entity.getClass().getName();
+
+        if ("minecraft:fishing_bobber".equals(typeId) && entity instanceof Projectile proj) {
+            ServerPlayer owner = RealPlayerGuard.asRealSurvivalPlayer(proj.getOwner());
+            if (owner != null) {
+                List<ItemEntity> loot = level.getEntitiesOfClass(ItemEntity.class, new AABB(entity.blockPosition()).inflate(3.5D));
+                for (ItemEntity ie : loot) {
+                    if (ie.getAge() <= 2 && !ie.getItem().isEmpty()) {
+                        awardFishingOncePerTick(owner, 18L);
+                        return;
+                    }
+                }
+            }
+            return;
+        }
 
         if ("com.flavor_immersed_daily_argo.fishing.ModFishingHook".equals(cls) && entity instanceof Projectile proj) {
             ServerPlayer owner = RealPlayerGuard.asRealSurvivalPlayer(proj.getOwner());
             if (owner != null) {
-                Long soundTick = RECENT_BOBBER_RETRIEVE_SOUND_TICK.get(owner.getUUID());
-                if (soundTick != null && Math.abs(level.getGameTime() - soundTick) <= 2L) {
-                    awardFishingOncePerTick(owner, 22L);
+                List<ItemEntity> loot = level.getEntitiesOfClass(ItemEntity.class, new AABB(entity.blockPosition()).inflate(4.0D));
+                for (ItemEntity ie : loot) {
+                    if (ie.getAge() <= 2 && !ie.getItem().isEmpty()) {
+                        awardFishingOncePerTick(owner, 22L);
+                        return;
+                    }
                 }
             }
             return;
@@ -1046,19 +1027,17 @@ public final class ProfessionBehaviorListeners {
         ProfessionManager.grantXp(sp, ProfessionConfig.FISHING, xp, "fishing");
     }
 
-    @SubscribeEvent
-    public static void onServerTickPost(ServerTickEvent.Post event) {
+    private static void onServerTickPost(MinecraftServer server) {
         if (!ProfessionManager.isEnabled()) {
             return;
         }
-        processPendingRightClicks(event);
-        processPendingTapWatches(event);
-        if (event.getServer().getTickCount() % 10 == 0) {
-            processOpenMenus(event);
-        }
+        processPendingRightClicks(server);
+        processPendingTapWatches(server);
+        processWatchedBrewingStands();
+        processPlayerMenusAndEnchanting(server);
     }
 
-    private static void processPendingRightClicks(ServerTickEvent.Post event) {
+    private static void processPendingRightClicks(MinecraftServer server) {
         List<PendingRightClickCheck> batch;
         synchronized (PENDING_RIGHT_CLICKS) {
             if (PENDING_RIGHT_CLICKS.isEmpty()) {
@@ -1069,7 +1048,7 @@ public final class ProfessionBehaviorListeners {
         }
 
         for (PendingRightClickCheck check : batch) {
-            ServerPlayer sp = event.getServer().getPlayerList().getPlayer(check.playerId());
+            ServerPlayer sp = server.getPlayerList().getPlayer(check.playerId());
             if (sp == null) {
                 continue;
             }
@@ -1180,7 +1159,7 @@ public final class ProfessionBehaviorListeners {
         }
     }
 
-    private static void processPendingTapWatches(ServerTickEvent.Post event) {
+    private static void processPendingTapWatches(MinecraftServer server) {
         synchronized (PENDING_TAP_WATCHES) {
             if (PENDING_TAP_WATCHES.isEmpty()) {
                 return;
@@ -1197,7 +1176,7 @@ public final class ProfessionBehaviorListeners {
                 CompoundTag nbt = be.saveWithoutMetadata(watch.level.registryAccess());
                 int curOut = countBarrelOutputFromNbt(nbt);
                 if (curOut < watch.lastOutputCount) {
-                    ServerPlayer sp = event.getServer().getPlayerList().getPlayer(watch.playerId);
+                    ServerPlayer sp = server.getPlayerList().getPlayer(watch.playerId);
                     if (sp != null) {
                         long xp = 10L + (long) Math.max(1, watch.brewLevel) * 5L;
                         ProfessionManager.grantXp(sp, ProfessionConfig.BARTENDING, xp, "barrel_tap");
@@ -1212,33 +1191,87 @@ public final class ProfessionBehaviorListeners {
         }
     }
 
-    private static void processOpenMenus(ServerTickEvent.Post event) {
-        if (OPEN_MENUS.isEmpty()) {
-            return;
-        }
-        Iterator<Map.Entry<UUID, TrackedMenuSession>> it = OPEN_MENUS.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<UUID, TrackedMenuSession> entry = it.next();
-            ServerPlayer sp = event.getServer().getPlayerList().getPlayer(entry.getKey());
-            TrackedMenuSession sess = entry.getValue();
-            if (sp == null || sp.containerMenu == null || sp.containerMenu.containerId != sess.containerId) {
-                it.remove();
+    private static void processPlayerMenusAndEnchanting(MinecraftServer server) {
+        int tickCount = server.getTickCount();
+        for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+            UUID uid = sp.getUUID();
+            if (RealPlayerGuard.asRealSurvivalPlayer(sp) == null) {
+                OPEN_MENUS.remove(uid);
+                ENCHANT_LAST_XP_LEVEL.remove(uid);
+                LAST_OPEN_MENU_ID.remove(uid);
                 continue;
             }
-            if ("cooking".equals(sess.mode)) {
-                settleMenuCookingDelta(sp, sess);
-            } else if ("arcane_anvil".equals(sess.mode) && sp.containerMenu.slots.size() >= 2) {
-                ItemStack cur0 = sp.containerMenu.slots.get(0).getItem();
-                ItemStack cur1 = sp.containerMenu.slots.get(1).getItem();
-                if (!sess.anvilIn0.isEmpty() && !sess.anvilIn1.isEmpty()
-                        && cur0.getCount() < sess.anvilIn0.getCount()
-                        && cur1.getCount() < sess.anvilIn1.getCount()
-                        && !isShrivingStone(sess.anvilIn1)) {
-                    ProfessionManager.grantXp(sp, ProfessionConfig.ARCHMAGE, 25L, "arcane_anvil_upgrade");
+            AbstractContainerMenu curMenu = sp.containerMenu;
+            int curId = curMenu != null ? curMenu.containerId : -1;
+            Integer prevId = LAST_OPEN_MENU_ID.put(uid, curId);
+
+            // Detect container transitions (close previous, open new)
+            if (prevId == null || prevId != curId) {
+                TrackedMenuSession oldSess = OPEN_MENUS.remove(uid);
+                if (oldSess != null) {
+                    if ("cooking".equals(oldSess.mode)) {
+                        settleMenuCookingDelta(sp, oldSess);
+                    } else if ("furnace".equals(oldSess.mode)) {
+                        settleFurnaceSmeltDelta(sp, oldSess, null);
+                    } else if ("brewing".equals(oldSess.mode)) {
+                        settleBrewedPotionsInPlayerBag(sp);
+                    }
                 }
-                sess.anvilIn0 = cur0.copy();
-                sess.anvilIn1 = cur1.copy();
+                ENCHANT_LAST_XP_LEVEL.remove(uid);
+                if (curMenu != null && curMenu != sp.inventoryMenu) {
+                    onTrackedMenuOpened(sp, curMenu);
+                }
             }
+
+            // Track enchanting table XP level consumption
+            if (curMenu instanceof EnchantmentMenu) {
+                Integer lastLv = ENCHANT_LAST_XP_LEVEL.put(uid, sp.experienceLevel);
+                if (lastLv != null && sp.experienceLevel < lastLv) {
+                    int spent = lastLv - sp.experienceLevel;
+                    int tier = Math.min(3, Math.max(1, spent));
+                    long xp = switch (tier) {
+                        case 1 -> 12L;
+                        case 2 -> 28L;
+                        default -> 55L;
+                    };
+                    ProfessionManager.grantXp(sp, ProfessionConfig.ENCHANTING, xp, "enchant_table");
+                }
+            }
+
+            // Poll active menu sessions
+            TrackedMenuSession sess = OPEN_MENUS.get(uid);
+            if (sess != null && curMenu != null && curMenu.containerId == sess.containerId) {
+                if ("brewing".equals(sess.mode)) {
+                    settleBrewedPotionsInPlayerBag(sp);
+                } else if ("furnace".equals(sess.mode) && curMenu instanceof AbstractFurnaceMenu furnace) {
+                    settleFurnaceSmeltDelta(sp, sess, furnace);
+                } else if (tickCount % 10 == 0) {
+                    if ("cooking".equals(sess.mode)) {
+                        settleMenuCookingDelta(sp, sess);
+                    } else if ("arcane_anvil".equals(sess.mode) && curMenu.slots.size() >= 2) {
+                        ItemStack cur0 = curMenu.slots.get(0).getItem();
+                        ItemStack cur1 = curMenu.slots.get(1).getItem();
+                        if (!sess.anvilIn0.isEmpty() && !sess.anvilIn1.isEmpty()
+                                && cur0.getCount() < sess.anvilIn0.getCount()
+                                && cur1.getCount() < sess.anvilIn1.getCount()
+                                && !isShrivingStone(sess.anvilIn1)) {
+                            ProfessionManager.grantXp(sp, ProfessionConfig.ARCHMAGE, 25L, "arcane_anvil_upgrade");
+                        }
+                        sess.anvilIn0 = cur0.copy();
+                        sess.anvilIn1 = cur1.copy();
+                    }
+                }
+            }
+        }
+
+        // Prune disconnected players periodically
+        if (tickCount % 200 == 0) {
+            var playerList = server.getPlayerList();
+            OPEN_MENUS.keySet().removeIf(id -> playerList.getPlayer(id) == null);
+            LAST_OPEN_MENU_ID.keySet().removeIf(id -> playerList.getPlayer(id) == null);
+            ENCHANT_LAST_XP_LEVEL.keySet().removeIf(id -> playerList.getPlayer(id) == null);
+            RECENT_COOKING_BLOCK_CLICKS.keySet().removeIf(id -> playerList.getPlayer(id) == null);
+            RECENT_BREED_FEED.keySet().removeIf(id -> playerList.getPlayer(id) == null);
         }
     }
 
