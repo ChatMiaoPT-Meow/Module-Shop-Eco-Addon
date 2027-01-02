@@ -1,4 +1,4 @@
-# Module-Shop: Eco (`module_shop_eco`) v3.0.0
+# Module-Shop: Eco (`module_shop_eco`) v3.0.1
 
 Official standalone economy & profession addon ([`ChatMiaoPT-Meow/Module-Shop-Eco-Addon`](https://github.com/ChatMiaoPT-Meow/Module-Shop-Eco-Addon)) for **Module-Shop 2.1.0+** (Minecraft 1.21.1 / NeoForge 21.1.248), built strictly against the MIT-licensed **Module-Shop Public API 1.9.0** with zero `modid` conflicts and zero internal class coupling.
 
@@ -42,4 +42,4 @@ Place `module_shop-2.1.0-api.jar` into `libs/` (or pass `-Pmodule_shop_api_jar=/
 ```bash
 ./gradlew --no-configuration-cache clean check jar verifyAtomLibInput
 ```
-Output jar: `build/libs/Module-Shop-Eco-3.0.0-for-NeoForge-1.21.1.jar`.
+Output jar: `build/libs/Module-Shop-Eco-3.0.1-for-NeoForge-1.21.1.jar`.
