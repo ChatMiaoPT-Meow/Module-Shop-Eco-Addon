@@ -141,7 +141,7 @@ public final class EcoHomeWidget implements HomeWidget {
     private static float drawWidgetHeading(Canvas c, String title, float ix, float cy, float maxW) {
         int tint = ShopTheme.green();
         int fg = ShopTheme.adaptiveAccent(tint);
-        Draw.fill(c, ix, cy - 7.0F, 14.0F, 14.0F, 4.6F, Draw.alpha(tint, ShopTheme.dark() ? 0.22F : 0.12F));
+        Draw.fill(c, ix, cy - 7.0F, 14.0F, 14.0F, 5.0F, Draw.alpha(tint, ShopTheme.dark() ? 0.18F : 0.12F));
         // 简约几何菱形宝石微标（与主模组 14×14 方圆标题同构）
         float icx = ix + 7.0F;
         Draw.line(c, icx, cy - 3.6F, icx + 3.4F, cy, 1.0F, fg);
